@@ -45,7 +45,7 @@ logger = logging.getLogger(__name__)
 DEFAULT_PROVIDER = "mistral"
 DEFAULT_MISTRAL_COMPILER_MODEL = "mistral-small-latest"
 DEFAULT_MISTRAL_RERANKER_MODEL = "mistral-small-latest"
-DEFAULT_GEMINI_MODEL = "gemini-2.5-flash-lite"
+DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite"
 
 MISTRAL_API_URL = "https://api.mistral.ai/v1/chat/completions"
 GEMINI_API_URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
@@ -245,7 +245,12 @@ def _call_mistral(kind: str, system_prompt: str, user_prompt: str) -> Dict[str, 
 
 
 def _call_gemini(kind: str, system_prompt: str, user_prompt: str) -> Dict[str, Any]:
-    """Gemini generateContent adapter (gemini-2.5-flash-lite), JSON response mime enforced."""
+    """Gemini generateContent adapter (gemini-3.5-flash-lite), JSON response mime enforced.
+
+    Gemini 3.5 thinks minimally by default and thought tokens count against
+    maxOutputTokens, so budgets are generous and non-thought text parts are
+    concatenated (thought parts are skipped).
+    """
     api_key = os.environ.get("GEMINI_API_KEY", os.environ.get("GOOGLE_API_KEY", "")).strip()
     if not api_key:
         raise VibeLLMError("GEMINI_API_KEY not configured")
@@ -260,7 +265,7 @@ def _call_gemini(kind: str, system_prompt: str, user_prompt: str) -> Dict[str, A
                 "generationConfig": {
                     "responseMimeType": "application/json",
                     "temperature": 0.2,
-                    "maxOutputTokens": 500 if kind == "rerank" else 150,
+                    "maxOutputTokens": 800 if kind == "rerank" else 300,
                 },
             },
             timeout=_llm_timeout(),
@@ -270,9 +275,15 @@ def _call_gemini(kind: str, system_prompt: str, user_prompt: str) -> Dict[str, A
     if res.status_code != 200:
         raise VibeLLMError(f"Gemini HTTP {res.status_code}: {safe_str(res.text).strip()[:300]}")
     try:
-        content = res.json()["candidates"][0]["content"]["parts"][0]["text"]
+        parts = res.json()["candidates"][0]["content"]["parts"]
     except (ValueError, KeyError, IndexError, TypeError) as e:
         raise VibeLLMError(f"Unexpected Gemini response shape: {e}")
+    content = "".join(
+        safe_str(p.get("text")) for p in parts
+        if isinstance(p, dict) and not p.get("thought")
+    ).strip()
+    if not content:
+        raise VibeLLMError("Gemini returned no text content (output possibly consumed by thinking tokens)")
     return _extract_json(content)
 
 

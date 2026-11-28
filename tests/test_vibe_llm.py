@@ -267,7 +267,39 @@ class TestProviderAdapters(unittest.TestCase):
         with patch.dict(os.environ, {"GEMINI_API_KEY": "test-key"}):
             data = vibe_llm._call_gemini("compiler", "sys", "user")
         self.assertEqual(data, {"macro_genres": ["Jazz"]})
-        self.assertIn("gemini-2.5-flash-lite", mock_post.call_args.args[0])
+        self.assertIn("gemini-3.5-flash-lite", mock_post.call_args.args[0])
+
+    @patch("services.vibe_llm.requests.post")
+    def test_gemini_skips_thought_parts_and_joins_text(self, mock_post):
+        resp = MagicMock(status_code=200)
+        resp.json.return_value = {"candidates": [{"content": {"parts": [
+            {"text": "internal reasoning", "thought": True},
+            {"text": '{"macro_genres": '},
+            {"text": '["Jazz"]}'},
+        ]}}]}
+        mock_post.return_value = resp
+        with patch.dict(os.environ, {"GEMINI_API_KEY": "test-key"}):
+            data = vibe_llm._call_gemini("compiler", "sys", "user")
+        self.assertEqual(data, {"macro_genres": ["Jazz"]})
+
+    @patch("services.vibe_llm.requests.post")
+    def test_gemini_empty_text_raises_clear_error(self, mock_post):
+        resp = MagicMock(status_code=200)
+        resp.json.return_value = {"candidates": [{"content": {"parts": [
+            {"text": "all budget spent on reasoning", "thought": True},
+        ]}}]}
+        mock_post.return_value = resp
+        with patch.dict(os.environ, {"GEMINI_API_KEY": "test-key"}):
+            with self.assertRaises(VibeLLMError) as ctx:
+                vibe_llm._call_gemini("compiler", "sys", "user")
+        self.assertIn("no text content", str(ctx.exception))
+
+    @patch("services.vibe_llm.requests.post")
+    def test_gemini_rerank_token_budget(self, mock_post):
+        mock_post.return_value = MagicMock(status_code=200, json=lambda: {"candidates": [{"content": {"parts": [{"text": '{"ranked": []}'}]}}]})
+        with patch.dict(os.environ, {"GEMINI_API_KEY": "test-key"}):
+            vibe_llm._call_gemini("rerank", "sys", "user")
+        self.assertEqual(mock_post.call_args.kwargs["json"]["generationConfig"]["maxOutputTokens"], 800)
 
     @patch("services.vibe_llm.requests.post")
     def test_gemini_http_error_raises(self, mock_post):
