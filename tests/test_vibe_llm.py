@@ -478,6 +478,80 @@ class TestVibeCacheBehavior(unittest.TestCase):
         mock_post.assert_not_called()
         mock_ds_save.assert_not_called()
 
+    @patch("services.vibe_llm.logger")
+    @patch("services.datastore.save_vibe_search_to_datastore")
+    @patch("services.datastore.get_vibe_search_from_datastore", return_value=None)
+    @patch("services.vibe_llm.requests.post")
+    @patch("services.catalog.fetch_unowned_album_data", return_value=[])
+    @patch("services.catalog.fetch_user_album_data")
+    def test_llm_success_logs_info_with_engine_and_latency(self, mock_fetch, mock_unowned,
+                                                           mock_post, mock_ds_get,
+                                                           mock_ds_save, mock_logger):
+        mock_fetch.return_value = {"albums": MOCK_ALBUMS}
+        resp = MagicMock(status_code=200)
+        resp.json.return_value = {"choices": [{"message": {"content": COMPILER_JSON}}]}
+        mock_post.return_value = resp
+
+        with patch.dict(os.environ, {"MISTRAL_API_KEY": "test-key"}):
+            llm_vibe_search("u1", "smoky late night jazz", provider="mistral", top_k=3)
+
+        info_calls = [c for c in mock_logger.info.call_args_list
+                      if "ok:" in str(c.args[0])]
+        self.assertEqual(len(info_calls), 1)
+        msg, user, provider_name, mode_name, ms = info_calls[0].args
+        self.assertEqual(user, "u1")
+        self.assertEqual(provider_name, "mistral")
+        self.assertEqual(mode_name, "compiler")
+        self.assertIsInstance(ms, int)
+        self.assertTrue(ms >= 0)
+
+    @patch("services.vibe_llm.logger")
+    @patch("services.datastore.save_vibe_search_to_datastore")
+    @patch("services.datastore.get_vibe_search_from_datastore")
+    @patch("services.vibe_llm.requests.post")
+    def test_cache_hit_logs_info_and_skips_llm_log(self, mock_post, mock_ds_get,
+                                                   mock_ds_save, mock_logger):
+        cached_payload = {
+            "query": "jazz", "detected_intent": {}, "results_count": 1,
+            "results": [{"album_id": "alb_1", "album_name": "Nocturne",
+                         "album_artist_name": "Night Trio", "vibe_score": 0.9}],
+            "engine": "mistral:compiler", "fallback": False, "cached": False,
+        }
+        mock_ds_get.return_value = cached_payload
+        with patch.dict(os.environ, {"MISTRAL_API_KEY": "test-key"}):
+            llm_vibe_search("u1", "jazz", provider="mistral", top_k=3)
+
+        mock_post.assert_not_called()
+        info_msgs = [str(c.args[0]) for c in mock_logger.info.call_args_list]
+        cache_logs = [m for m in info_msgs if "served from cache" in m]
+        self.assertEqual(len(cache_logs), 1)
+        self.assertNotIn("ok:", " ".join(info_msgs))
+        latency_msg = [c for c in mock_logger.info.call_args_list
+                       if "served from cache" in str(c.args[0])][0]
+        self.assertEqual(latency_msg.args[1], "u1")
+        self.assertEqual(latency_msg.args[2], "mistral")
+        self.assertEqual(latency_msg.args[3], "compiler")
+        self.assertIsInstance(latency_msg.args[4], int)
+
+    @patch("services.vibe_llm.logger")
+    @patch("services.datastore.get_vibe_search_from_datastore", return_value=None)
+    @patch("services.catalog.fetch_unowned_album_data", return_value=[])
+    @patch("services.catalog.fetch_user_album_data")
+    def test_fallback_warning_includes_latency(self, mock_fetch, mock_unowned,
+                                               mock_ds_get, mock_logger):
+        mock_fetch.return_value = {"albums": MOCK_ALBUMS}
+        with patch.dict(os.environ, {}):
+            with patch("services.vibe_llm.resolve_provider_mode",
+                       return_value=("mistral", "compiler")):
+                payload = llm_vibe_search("u1", "smoky late night jazz", top_k=3)
+
+        self.assertTrue(payload["fallback"])
+        warn_calls = [c for c in mock_logger.warning.call_args_list
+                      if "failed after" in str(c.args[0])]
+        self.assertEqual(len(warn_calls), 1)
+        self.assertEqual(warn_calls[0].args[2], "mistral")
+        self.assertIsInstance(warn_calls[0].args[4], int)
+
     def test_normalized_keys_differ_by_provider_and_mode(self):
         a = build_cache_key("u1", "Jazz", "saved", "all_time", "mistral", "compiler")
         b = build_cache_key("u1", "jazz", "saved", "all_time", "gemini", "compiler")

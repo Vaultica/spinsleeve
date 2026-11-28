@@ -484,6 +484,7 @@ def llm_vibe_search(user_id: str, query: str, scope: str = "saved", horizon: str
         return _sanitize_payload(_heuristic_payload(user_id, query, scope, horizon, top_k))
 
     cache_key = build_cache_key(user_id, query, scope, horizon, resolved_provider, resolved_mode)
+    started = time.monotonic()
 
     cached = _memory_get(cache_key)
     if cached is None:
@@ -494,19 +495,26 @@ def llm_vibe_search(user_id: str, query: str, scope: str = "saved", horizon: str
     if cached is not None:
         payload = dict(cached)
         payload["cached"] = True
+        logger.info("[%s] Vibe search (%s/%s) served from cache: %dms",
+                    user_id, resolved_provider, resolved_mode,
+                    int((time.monotonic() - started) * 1000))
         return _sanitize_payload(payload)
 
     try:
         payload = _run_llm_pipeline(user_id, query, scope, horizon, resolved_provider, resolved_mode, top_k)
     except Exception as e:
-        logger.warning("[%s] Vibe LLM (%s/%s) failed, falling back to heuristic ranker: %s",
-                       user_id, resolved_provider, resolved_mode, e)
+        logger.warning("[%s] Vibe LLM (%s/%s) failed after %dms, falling back to heuristic ranker: %s",
+                       user_id, resolved_provider, resolved_mode,
+                       int((time.monotonic() - started) * 1000), e)
         payload = _heuristic_payload(user_id, query, scope, horizon, top_k)
         payload["fallback"] = True
         payload["fallback_reason"] = safe_str(e)
         return _sanitize_payload(payload)
 
     payload = _sanitize_payload(payload)
+    logger.info("[%s] Vibe LLM (%s/%s) ok: %dms, cached=False",
+                user_id, resolved_provider, resolved_mode,
+                int((time.monotonic() - started) * 1000))
     _memory_set(cache_key, payload)
     try:
         from services.datastore import save_vibe_search_to_datastore
