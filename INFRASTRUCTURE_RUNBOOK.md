@@ -276,6 +276,58 @@ CLOUDSDK_PYTHON=/Library/Frameworks/Python.framework/Versions/3.10/bin/python3 \
     --allow-unauthenticated
 ```
 
+#### LLM Provider Secrets (APP-19 Vibe Digger LLM Upgrade)
+
+The LLM vibe search reads `MISTRAL_API_KEY` / `GEMINI_API_KEY` from the environment.
+Missing keys are non-fatal: every search deterministically falls back to the heuristic
+ranker with a `Vibe LLM (...) failed ... falling back` log warning. Mount both secrets
+and set the provider env vars with:
+
+```bash
+# One-time: create the secrets (or `gcloud secrets versions add <name> --data-file=-` to rotate)
+printf '%s' "$MISTRAL_API_KEY" | CLOUDSDK_PYTHON=/Library/Frameworks/Python.framework/Versions/3.10/bin/python3 \
+  gcloud secrets create mistral-api-key --data-file=- --project=secret-compass-181513
+printf '%s' "$GEMINI_API_KEY" | CLOUDSDK_PYTHON=/Library/Frameworks/Python.framework/Versions/3.10/bin/python3 \
+  gcloud secrets create gemini-api-key --data-file=- --project=secret-compass-181513
+
+# One-time: grant the runtime service account secret access
+for s in mistral-api-key gemini-api-key; do
+  CLOUDSDK_PYTHON=/Library/Frameworks/Python.framework/Versions/3.10/bin/python3 \
+    gcloud secrets add-iam-policy-binding $s \
+      --member=serviceAccount:spotify-data@secret-compass-181513.iam.gserviceaccount.com \
+      --role=roles/secretmanager.secretAccessor --project=secret-compass-181513
+done
+
+# Mount on the service (applies to new requests immediately; no redeploy needed)
+CLOUDSDK_PYTHON=/Library/Frameworks/Python.framework/Versions/3.10/bin/python3 \
+  gcloud run services update spotify-dashboard-beta \
+    --region=europe-west2 \
+    --update-secrets=MISTRAL_API_KEY=mistral-api-key:latest,GEMINI_API_KEY=gemini-api-key:latest \
+    --update-env-vars=VIBE_LLM_PROVIDER=mistral,VIBE_LLM_TIMEOUT=4
+```
+
+**Switching the default LLM provider** (e.g. Mistral → Gemini for A/B benchmarking):
+
+```bash
+CLOUDSDK_PYTHON=/Library/Frameworks/Python.framework/Versions/3.10/bin/python3 \
+  gcloud run services update spotify-dashboard-beta \
+    --region=europe-west2 \
+    --update-env-vars=VIBE_LLM_PROVIDER=gemini
+```
+
+Notes:
+- `VIBE_LLM_PROVIDER` accepts `mistral`, `gemini`, or `heuristic` (LLM off). Per-request
+  URL params (`&provider=`, `&mode=`) always override the service default.
+- Cache keys include the provider, so switching providers starts with cache misses for
+  the first search of each query; warm within 6h TTL.
+- `VIBE_LLM_TIMEOUT` (seconds, clamped 1–10): 4 recommended because rerank mode's p95
+  is ~3s; compiler mode typically responds in ~250ms.
+- Verification: a prod search should log `Vibe LLM (<provider>/compiler) ok: Xms,`
+  and the UI intent banner shows the `🤖 <provider>:<mode>` chip; repeated identical
+  searches show `· cached`.
+- Successful LLM responses are cached to the Datastore kind `VibeSearchCache`
+  (6h TTL, gzipped); `invalidate_user_catalog_cache()` purges it per user.
+
 ### Legacy Service: `spotify-dashboard-service` (V1 Single-User - Deprecated)
 Retained for disaster recovery rollback. All public traffic has been flipped to `spotify-dashboard-beta` via Firebase Hosting.
 
