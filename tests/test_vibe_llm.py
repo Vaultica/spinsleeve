@@ -129,6 +129,19 @@ class TestJsonExtractionAndValidation(unittest.TestCase):
         with self.assertRaises(VibeLLMError):
             _extract_json("no json here at all")
 
+    def test_extract_json_salvages_truncated_rerank_output(self):
+        truncated = json.dumps({"ranked": [
+            {"album_id": "alb_2", "reason": "fits the mood"},
+            {"album_id": "alb_1", "reason": "al"},
+        ]})[:200]  # cut mid-way through the last entry
+        truncated = truncated[:truncated.rfind("}")]  # break the closing braces
+        parsed = _extract_json(truncated)
+        self.assertEqual(parsed["ranked"][0]["album_id"], "alb_2")
+
+    def test_extract_json_unsalvageable_truncation_raises(self):
+        with self.assertRaises(VibeLLMError):
+            _extract_json('{"ranked": [{"album_id": "alb_2", "reason": "unterminated str')
+
     def test_compiler_validation_valid(self):
         intent = validate_compiler_intent({
             "macro_genres": ["Jazz", "Ambient"],
@@ -244,6 +257,7 @@ class TestProviderAdapters(unittest.TestCase):
         with patch.dict(os.environ, {"MISTRAL_API_KEY": "test-key"}):
             vibe_llm._call_mistral("rerank", "sys", "user")
         self.assertEqual(mock_post.call_args.kwargs["json"]["model"], vibe_llm.DEFAULT_MISTRAL_RERANKER_MODEL)
+        self.assertEqual(mock_post.call_args.kwargs["json"]["max_tokens"], 500)
 
     @patch("services.vibe_llm.requests.post")
     def test_gemini_success(self, mock_post):

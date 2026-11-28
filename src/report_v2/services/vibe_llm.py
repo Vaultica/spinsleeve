@@ -53,7 +53,9 @@ GEMINI_API_URL = "https://generativelanguage.googleapis.com/v1beta/models/{model
 RERANK_POOL_SIZE = 30
 MAX_EXPANDED_TERMS = 8
 MAX_RERANK_ENTRIES = 30
+RERANK_RETURN_ENTRIES = 10
 MAX_REASON_CHARS = 140
+RERANK_REASON_CHARS = 70
 _MEMORY_CACHE_CAP = 256
 
 MACRO_GENRE_MENU = [
@@ -76,8 +78,9 @@ _COMPILER_SYSTEM_PROMPT = (
 _RERANK_SYSTEM_PROMPT = (
     "You are the SpinSleeve Vibe Reranker. You receive a user's vibe request and candidate "
     'albums as JSON. Return strict JSON {"ranked": [{"album_id": "...", "reason": "..."}]} '
-    "ordered best-fit first (max 30 entries). Use ONLY album_id values present in the "
-    f"candidates; write each reason in under {MAX_REASON_CHARS} characters. Return ONLY the JSON object."
+    f"ordered best-fit first (at most {RERANK_RETURN_ENTRIES} entries). Use ONLY album_id "
+    f"values present in the candidates; write each reason in under {RERANK_REASON_CHARS} "
+    "characters. Return ONLY the JSON object."
 )
 
 
@@ -143,8 +146,45 @@ def _memory_set(cache_key: str, payload: Dict[str, Any]) -> None:
 # Provider adapters (strict timeout, structured JSON responses)
 # ---------------------------------------------------------------------------
 
+def _repair_truncated_json(s: str) -> Optional[str]:
+    """Salvages token-truncated LLM JSON by cutting back to the last complete container
+    element and closing the containers that were open at that point. Returns repaired
+    text or None if no complete element exists to salvage."""
+    stack = []
+    in_str = False
+    esc = False
+    last_complete_element = -1
+    stack_snapshot = []
+    for i, ch in enumerate(s):
+        if in_str:
+            if esc:
+                esc = False
+            elif ch == "\\":
+                esc = True
+            elif ch == '"':
+                in_str = False
+            continue
+        if ch == '"':
+            in_str = True
+        elif ch in "{[":
+            stack.append(ch)
+        elif ch in "}]":
+            if stack:
+                stack.pop()
+            last_complete_element = i
+            stack_snapshot = list(stack)
+    if last_complete_element == -1:
+        return None
+    repaired = s[:last_complete_element + 1]
+    for open_ch in reversed(stack_snapshot):
+        repaired += "]" if open_ch == "[" else "}"
+    return repaired
+
+
 def _extract_json(text: Any) -> Dict[str, Any]:
-    """Extracts the first JSON object from an LLM completion, tolerating markdown fences."""
+    """Extracts the first JSON object from an LLM completion, tolerating markdown fences
+    and salvaging token-truncated responses (complete entries are kept, the partial
+    tail is discarded deterministically)."""
     s = safe_str(text).strip()
     if s.startswith("```"):
         s = re.sub(r"^```(?:json)?\s*", "", s)
@@ -155,7 +195,14 @@ def _extract_json(text: Any) -> Dict[str, Any]:
     try:
         parsed = json.loads(s[start:end + 1])
     except (ValueError, TypeError) as e:
-        raise VibeLLMError(f"Invalid JSON from LLM: {e}")
+        repaired = _repair_truncated_json(s[start:])
+        if repaired is None:
+            raise VibeLLMError(f"Invalid JSON from LLM: {e}")
+        try:
+            parsed = json.loads(repaired)
+            logger.warning("Salvaged truncated LLM JSON response (kept complete entries only)")
+        except (ValueError, TypeError):
+            raise VibeLLMError(f"Invalid JSON from LLM: {e}")
     if not isinstance(parsed, dict):
         raise VibeLLMError("LLM JSON payload is not an object")
     return parsed
@@ -181,7 +228,7 @@ def _call_mistral(kind: str, system_prompt: str, user_prompt: str) -> Dict[str, 
                     {"role": "user", "content": user_prompt},
                 ],
                 "temperature": 0.2,
-                "max_tokens": 250 if kind == "rerank" else 150,
+                "max_tokens": 500 if kind == "rerank" else 150,
                 "response_format": {"type": "json_object"},
             },
             timeout=_llm_timeout(),
@@ -213,7 +260,7 @@ def _call_gemini(kind: str, system_prompt: str, user_prompt: str) -> Dict[str, A
                 "generationConfig": {
                     "responseMimeType": "application/json",
                     "temperature": 0.2,
-                    "maxOutputTokens": 250 if kind == "rerank" else 150,
+                    "maxOutputTokens": 500 if kind == "rerank" else 150,
                 },
             },
             timeout=_llm_timeout(),
