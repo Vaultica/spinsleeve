@@ -188,7 +188,7 @@ def _call_mistral(kind: str, system_prompt: str, user_prompt: str) -> Dict[str, 
     except requests.RequestException as e:
         raise VibeLLMError(f"Mistral request failed: {type(e).__name__}: {e}")
     if res.status_code != 200:
-        raise VibeLLMError(f"Mistral HTTP {res.status_code}")
+        raise VibeLLMError(f"Mistral HTTP {res.status_code}: {safe_str(res.text).strip()[:300]}")
     try:
         content = res.json()["choices"][0]["message"]["content"]
     except (ValueError, KeyError, IndexError, TypeError) as e:
@@ -220,7 +220,7 @@ def _call_gemini(kind: str, system_prompt: str, user_prompt: str) -> Dict[str, A
     except requests.RequestException as e:
         raise VibeLLMError(f"Gemini request failed: {type(e).__name__}: {e}")
     if res.status_code != 200:
-        raise VibeLLMError(f"Gemini HTTP {res.status_code}")
+        raise VibeLLMError(f"Gemini HTTP {res.status_code}: {safe_str(res.text).strip()[:300]}")
     try:
         content = res.json()["candidates"][0]["content"]["parts"][0]["text"]
     except (ValueError, KeyError, IndexError, TypeError) as e:
