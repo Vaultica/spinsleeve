@@ -248,6 +248,10 @@
                     <button type="button" onclick="applyVibeChip('jazz albums I have been listening to recently')" class="px-2 py-0.5 rounded-full bg-gray-800/80 hover:bg-gray-700 text-gray-300 hover:text-white border border-gray-700/50 transition">🔥 Recent Jazz</button>
                     <button type="button" onclick="applyVibeChip('critically acclaimed records')" class="px-2 py-0.5 rounded-full bg-gray-800/80 hover:bg-gray-700 text-gray-300 hover:text-white border border-gray-700/50 transition">⭐ Acclaimed Classics</button>
                     <button type="button" onclick="applyVibeChip('aggresive and chaotic records!')" class="px-2 py-0.5 rounded-full bg-gray-800/80 hover:bg-gray-700 text-gray-300 hover:text-white border border-gray-700/50 transition">⚡ Aggressive & Chaotic</button>
+                    <label class="ml-auto flex items-center gap-1.5 cursor-pointer select-none px-2 py-0.5 rounded-full border border-gray-700/50 hover:border-emerald-500/40 transition" title="LLM reranks the top candidates for higher relevance (slower, uses API)">
+                        <input type="checkbox" id="vibeRerankToggle" class="accent-emerald-500 h-3 w-3 cursor-pointer">
+                        <span class="text-gray-400 text-[10px] font-medium">⚡ Deep Rerank</span>
+                    </label>
                 </div>
 
                 <!-- Active Intent Banner -->
@@ -906,7 +910,9 @@
             if (clearBtn) clearBtn.classList.remove("hidden");
 
             try {
-                const res = await fetch(`/beta/api/crate/vibe-search?q=${encodeURIComponent(query)}&limit=48`);
+                const rerankOn = document.getElementById("vibeRerankToggle")?.checked;
+                const modeParam = rerankOn ? "&mode=rerank" : "";
+                const res = await fetch(`/beta/api/crate/vibe-search?q=${encodeURIComponent(query)}&limit=48${modeParam}`);
                 const data = await res.json();
 
                 if (data.results && data.results.length > 0) {
@@ -927,6 +933,8 @@
                         if (intent.macro_genres && intent.macro_genres.length > 0) chips.push(`<span class="px-2 py-0.5 rounded bg-purple-500/20 text-purple-300 font-bold border border-purple-500/30">🎵 ${intent.macro_genres.join(', ')}</span>`);
                         if (intent.artist) chips.push(`<span class="px-2 py-0.5 rounded bg-blue-500/20 text-blue-300 font-bold border border-blue-500/30">👤 ${intent.artist}</span>`);
                         if (intent.clean_vibe_query) chips.push(`<span class="text-gray-300 italic">"${intent.clean_vibe_query}"</span>`);
+                        if (data.engine) chips.push(`<span class="px-2 py-0.5 rounded bg-gray-800/80 text-gray-300 border border-gray-700/60" title="Search engine that served this result">🤖 ${data.engine}${data.cached ? ' · cached' : ''}</span>`);
+                        if (data.fallback) chips.push(`<span class="px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/30" title="${data.fallback_reason || 'LLM unavailable'}">⚠️ LLM fallback</span>`);
 
                         badgesContainer.innerHTML = `<span class="font-bold text-emerald-400">🔮 Matched Vibe:</span> ${chips.join(' ')}`;
                         banner.classList.remove("hidden");

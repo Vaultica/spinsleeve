@@ -39,6 +39,49 @@ This runbook defines the structured manual verification checklist for testing Sp
 - [ ] **Time Horizon Switcher:** Toggle between *🔥 Heavy Rotation (Last 30 Days)* and *🏛️ All-Time Collection*, verifying recommendation weights and pool updates.
 - [ ] **Spin Again:** Click **"Spin Again"** to verify recommendation shuffling.
 
+### 🔮 LLM Vibe Digger (`APP-19`, vibe-search on `/` & `/recommend`)
+
+Mechanics (apply before running the prompt kit below):
+- [ ] **Deep Rerank Toggle:** On Explorer and Recommender, find the **⚡ Deep Rerank** checkbox at the right end of the inspiration-chips row. Unchecked = `compiler` mode; checked = `mode=rerank`.
+- [ ] **Engine Status Chips:** After each search, the intent banner shows `🤖 <provider:mode>` plus `· cached` on repeat searches; a failed LLM call shows an amber `⚠️ LLM fallback` chip (hover for the reason).
+- [ ] **Cache Behavior:** Repeat an identical search within 6h — expect the `· cached` chip and a near-instant response. Changing query text, scope, or horizon produces a fresh result.
+- [ ] **Server Log:** Each search logs one line — `Vibe LLM (<provider>/<mode>) ok: Xms, cached=False`, `... served from cache: Xms`, or a fallback warning with latency and reason.
+- [ ] **Provider Override:** Explicit URL params win over env defaults: `&provider=mistral|gemini|heuristic&mode=compiler|rerank`.
+
+Prompt kit (compare toggle off vs on per prompt; run each twice to verify the cache):
+
+*Negation & exclusions (weakest skill of the heuristic baseline):*
+1. `rainy Tokyo midnight jazz that isn't sleepy`
+2. `punk albums that are actually fun, not angry`
+3. `ambient music with rhythm, but no beats`
+4. `warm acoustic guitar on a sunny porch, nothing electronic` (any electronic top-pick = fail)
+5. `harpsichord or prepared piano that isn't baroque`
+
+*Multi-constraint stacking:*
+6. `90s slowcore with whispery vocals and sad guitars`
+7. `dusty soul 45s with raw horns, pre-1975 only` (era compliance is the test)
+8. `aggressive early 80s hardcore punk under 2 minutes`
+9. `melancholic orchestral strings for a film noir montage`
+
+*Deep music knowledge (labels, scenes, instruments):*
+10. `blue note records with a vintage hard bop sound`
+11. `hypnotic kalimba or mbira patterns, modern production`
+12. `krautrock that grooves more than it drones`
+13. `Arthur Russell-style cello disco dub`
+14. `ecm-style spacious jazz that isn't cold or sterile`
+
+*Self-referential / crate-aware (scope + telemetry):*
+15. `records I've been playing a lot recently that feel euphoric` (top picks must have high 30d plays)
+16. `unplayed ambient albums in my crate for a meditation morning` (top picks must be near-zero plays)
+17. `forgotten 90s records in my collection I've overlooked` (reranker should demote heavy-rotation albums)
+18. `what should I play at a dinner party with foodie friends` (context inference, no genre words)
+
+*Vague / poetic:*
+19. `songs for the blue hour`
+20. `records that sound like the cover is beige` (interpretation quality check via `llm_reason`)
+
+Pass criteria: rerank beats compiler/heuristic on negation, instrument-specificity, and label-knowledge prompts without regressing on label/era prompts; zero fallbacks on compiler; rerank timeout rate acceptable with `VIBE_LLM_TIMEOUT=4`.
+
 ### 📊 Telemetry & Analytics (`/analytics`)
 - [ ] **Listening Clock Heatmap:** Confirm the listening clock heatmap renders correctly.
 - [ ] **Timeframes:** Switch between dynamic date ranges (7d, 30d, This Year, All-Time) and verify listening telemetry updates.
