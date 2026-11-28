@@ -6,6 +6,28 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ---
 
+## [v2.9.1] — 2026-11-28
+### 🤖 APP-19 LLM Vibe Digger Upgrade with Pluggable Mistral & Gemini Providers (PR #13)
+* **What:**
+  - **Pluggable LLM Providers & Hybrid Reranking (`src/report_v2/services/vibe_llm.py`, `src/report_v2/services/vibe_search.py`):**
+    - Integrated pluggable Mistral (`mistral-small-latest`) and Gemini (`gemini-3.5-flash-lite`) LLM providers for zero-shot semantic query expansion and deep catalog reranking in the Vibe Digger engine.
+    - Added Deep Rerank UI toggle and status chips in the intent banner displaying execution path (`engine`, `cached`, `fallback`).
+    - Implemented robust truncation resilience: top-10 bounded output, 500-token cap, and truncated-JSON salvage logic ensuring reliable fallback on parse errors or timeouts.
+    - Tolerated thought parts and thinking-token budgets for Gemini models.
+  - **Observability & Diagnostics:**
+    - Added structured `INFO` logging per vibe search outcome tracking execution latency across cache hits, LLM successes, and heuristic fallbacks.
+    - Included provider response body in LLM HTTP error diagnostics.
+  - **Documentation & Testing (`APP_19B_DISCOVERY_SPEC.md`, `tests/`):**
+    - Authored comprehensive `APP_19B_DISCOVERY_SPEC.md` detailing Vibe Discovery mechanics, catalog grounding, speculative pre-warm, and job records.
+    - Added 20-prompt manual test kit and mechanics to `UI_TESTING_RUNBOOK.md`.
+    - Verified 169/169 unit tests passing successfully.
+* **Why:**
+  - Elevates natural language crate discovery from pure vector similarity to intelligent LLM-grounded semantic understanding with multi-provider redundancy and graceful fallback.
+* **How:**
+  - Implemented `vibe_llm.py`, enhanced `vibe_search.py`, added UI toggles and status chips, added test suites and specs, and verified 169/169 unit tests passing on branch `feat/app-19-llm-vibe` (PR #13).
+
+---
+
 ## [v2.9.0] — 2026-11-26
 ### 🛡️ Admin Emergency Rescue, Crate Polish & Gatefold Stability (PR #12)
 * **What:**

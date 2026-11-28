@@ -61,7 +61,7 @@ Automatically loaded by Gemini CLI at session start. Defines non-negotiable arch
 
 ## 4. Active State & Next Milestones
 
-* **Current Production Release:** `v2.9.0` (Natural Language Vibe Digger APP-19, Gatefold Record Labels, Crate Workspace Redesign, 118/118 unit tests passing).
+* **Current Production Release:** `v2.9.1` (APP-19 LLM Vibe Digger upgrade with pluggable Mistral/Gemini providers, 169/169 unit tests passing).
 * **Next Planned Milestone:** `Phase 8` — Live Apple Developer Account Enrollment & Web API Token Exchange (`APP-02c`).
 
 ---
@@ -93,6 +93,7 @@ When the user says **"close the build session"**, invoke `@session_closer` to ve
 | **`v2.8.9`** | 2026-11-25 | 7 | ~320,000 | ~6,500 | **~$0.02** | Dominant-Genre Multi-Vote Classification, Lexicon Expansion, BigQuery Catalog Reclassification (578 albums, 319 reclassified, unclassified plummeted 27% -> 12.4%), Crate filter dropdown alignment ("Other / Unclassified" pinned), 105/105 unit tests passing, deployed Cloud Run revision `spotify-dashboard-beta-00080-fvd`. |
 | **`v2.9.0`** | 2026-11-26 | 8 | ~450,000 | ~8,500 | **~$0.03** | APP-19 Natural Language "Vibe Digger" & Semantic Crate Discovery Engine (Model 2 Multi-Intent Hybrid Ranker, `vibe_search.py`, precomputed `embeddings_minilm.npy`), 12" Gatefold Record Label Imprint Badge with 0ms instant modal display, Streamlined Crate Digger UI & Navigation Unification (`🔮 Crate Digger` navbar & 3-way workspace switcher), 118/118 unit tests passing, deployed Cloud Run revision `spotify-dashboard-beta-00081-6n7`. |
 | **`v2.9.0 (PR #12)`** | 2026-11-28 | 4 | ~250,000 | ~5,500 | **~$0.02** | Admin Emergency Rescue Key (`ADMIN_RESCUE_KEY`) & zero-lockout protocol (`/admin/rescue`), auto-revert on `/logout`, pending screen revert button, gatefold datastore index & track flash fixes, unified crate navigation, `CLOUDSDK_PYTHON` deployment assistant enforcement, 119/119 unit tests passing (`fix/admin-emergency-rescue`). |
+| **`v2.9.1 (PR #13)`** | 2026-11-28 | 6 | ~350,000 | ~7,500 | **~$0.03** | APP-19 LLM Vibe Digger upgrade with pluggable Mistral (`mistral-small-latest`) / Gemini (`gemini-3.5-flash-lite`) providers (`vibe_llm.py`), Deep Rerank UI toggle & execution path status chips (`engine`, `cached`, `fallback`), truncation resilience, structured INFO logging per vibe search outcome, APP-19B Vibe Discovery spec (`APP_19B_DISCOVERY_SPEC.md`), 169/169 unit tests passing, manual production deployment (`feat/app-19-llm-vibe`). |
 
 ---
 
