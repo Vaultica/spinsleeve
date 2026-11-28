@@ -1,0 +1,282 @@
+# APP-19B: Vibe Discovery — "Beyond the Crate"
+
+> **Status:** Design spec, ready for build. Feature id `APP-19B` (propose `APP-20` in the
+> ledger at session close — numbering is the session-closer's call).
+> **Parent:** APP-19 LLM Vibe Digger (PR #13). This spec reuses its provider adapters,
+> compiler, reranker, cache, fallback chain, and UI patterns.
+> **Guardrails for the build:** do NOT edit `CHANGELOG.md`, `PROJECT_ROADMAP.md`,
+> `src/report_v2/app_config.py`, or `firebase.json`. No `gcloud run deploy`, no
+> `firebase deploy`, no live BigQuery/Datastore mutations outside the documented cache
+> kinds. Routes stay HTTP-only (GEMINI.md invariant).
+
+---
+
+## 1. Problem & Goal
+
+APP-19 vibe search only ranks albums **inside the user's crate** (saved + streamed-unowned).
+When the crate lacks material for the query ("japanese city pop", "early 80s hardcore"),
+every engine returns graceful near-misses. There is no way to ask SpinSleeve
+*"what should I be hunting for that isn't on my shelf?"*
+
+**Goal:** a deliberate second action — **"Dig Beyond the Crate" 🔭** — that runs the vibe
+query against the global Spotify catalog, using LLM world knowledge for candidate recall
+and the catalog API for grounding. Every rendered sleeve is a **real, resolvable Spotify
+album**; LLM suggestions that fail resolution are silently discarded.
+
+**Non-goals (v1):** Apple Music link resolution for discovered albums (existing AM
+plumbing maps *saved* albums only); background enrichment of discovered albums into the
+full archival pipeline (see §8 for the on-click tier); discovery inside `/analytics`.
+
+## 2. Why not Spotify search alone
+
+`sp.search(type="album")` is literal text matching — no semantic/vibe ranking. It is used
+here purely as a **grounding resolver**, never as the candidate source of truth. The LLM
+supplies candidates from world knowledge; the catalog API proves they exist and yields
+renderable IDs, images, and metadata. This division of labor eliminates album
+hallucination by construction.
+
+## 3. User Experience
+
+1. User runs a normal vibe search (in-crate results render as today).
+2. A **"🔭 Dig Beyond the Crate"** button appears next to the Deep Rerank toggle.
+3. Click → intent banner shows `🔍 Hunting beyond your crate…` (see §6 for how this is
+   usually instant via pre-warm).
+4. Results render in a distinct section below in-crate results (or replacing them, per
+   §7 toggle semantics), each card wearing a **🔎 Discovery** corner badge instead of a
+   play-count badge, with `llm_reason` as the fit line.
+5. Every card links out to Spotify (existing `album_url` behavior) and offers the
+   existing **1-click save** (`POST /api/save-album`) — discovered albums arrive as real
+   Spotify IDs, so the conversion loop works with zero new backend.
+6. Empty state (resolution yield < 3): *"Couldn't ground enough real albums for this vibe
+   — try a different phrasing."* Never render an ungrounded suggestion.
+
+## 4. Pipeline Architecture
+
+New module: `src/report_v2/services/vibe_discovery.py`. All orchestration lives in the
+service layer; `routes/crate.py` gains one thin route.
+
+```
+query ──► [Compiler reuse]  vibe_llm compiler intent (cached; already built)
+        ──► [Recall]        LLM world-knowledge suggestions (10–15 × {artist, album, year, reason})
+        ──► [Resolve]       sp.search(q="album:X artist:Y", type="album") per suggestion;
+                            fuzzy-match filter; owned-album exclusion; dedupe by Spotify id
+        ──► [Rerank opt.]   Option-3 reranker over resolved pool (mode=discovery+rerank variant)
+        ──► [Cache]         VibeSearchCache with mode="discovery"
+        ──► [Fallback]      degraded but never empty: see §9
+```
+
+### 4.1 Stage: Compiler (reuse)
+Call the existing APP-19 compiler exactly as `vibe_llm` does (same prompt, same cache).
+Its `expanded_terms`, `macro_genres`, `decade_range`, `excluded_moods` feed the recall
+prompt; its `detected_intent` enriches the response payload. If compiler output is
+already cached for `(user, query, provider)` — the common case, since the user just ran
+an in-crate search — this stage costs 0 ms and $0.
+
+### 4.2 Stage: Recall (new prompt)
+**Model:** provider's compiler-tier model (`DEFAULT_MISTRAL_COMPILER_MODEL` /
+`DEFAULT_GEMINI_MODEL`). **Timeout:** `VIBE_LLM_TIMEOUT` (same clamp). **max_tokens:**
+900 (suggestions are small; generous budget for thinking tokens on Gemini 3.5).
+
+System prompt (abridged; full text lives in the module):
+- Expert vinyl crate-digger persona; deep label/scene/discography knowledge.
+- Input: normalized query, compiler intent JSON, **taste fingerprint**, **owned exclusion
+  sample**.
+- Output: STRICT JSON, no markdown:
+  `{"suggestions": [{"artist": str, "album": str, "year": int, "reason": str ≤80 chars}]}`
+- 10–15 suggestions; real albums only (no bootlegs/white labels/region-locked exclusives);
+  diverse across artists and labels; respect `decade_range` when present; avoid the
+  excluded albums; lean into the query's mood over its literal genre words.
+
+**Taste fingerprint** (built from the in-process user catalog cache — no BigQuery at
+request time, per the no-re-embedding invariant): top 15 artists by play score, top 8
+macro_genres, decade histogram, 5 sample favourite album names. Keeps the LLM inside the
+user's taste neighborhood while remaining query-driven.
+
+**Owned exclusion sample:** 40 owned `(artist, album)` name pairs (name-level, not IDs —
+the LLM reasons over names). Exact-ID exclusion happens in Resolve regardless.
+
+### 4.3 Stage: Resolve (new, deterministic)
+For each suggestion:
+1. `sp.search(q=f"album:{album} artist:{artist}", type="album", limit=3)` — the same
+   query shape `catalog.py` already uses for AM→Spotify resolution.
+2. Score the 3 hits: artist-name equality (case/punctuation-insensitive) required;
+   album-name similarity via `difflib.SequenceMatcher ≥ 0.60` (handles "The", remaster
+   suffixes, ampersand variants). Year within ±2 of the suggestion when provided.
+3. Best hit wins; no qualifying hit → **discard the suggestion** (target yield ≥ 60%).
+4. Drop hits whose `canonical_album_key` is in the user's owned set (fingerprint-based
+   in-memory check; the owned-pairs query pattern from `fetch_unowned_album_data`
+   reused against the in-process catalog, not BigQuery).
+5. Dedupe by Spotify album id; cap at 12 resolved candidates.
+
+Batching: sequential is fine at 10–15 lookups (~15–25 ms each against warm Spotify API);
+no fan-out concurrency in v1 to stay well clear of rate limits.
+
+### 4.4 Stage: Rerank (optional, reuse)
+If the request carries `&rerank=1` (or a future `mode=discovery_rerank`), run the
+existing Option-3 reranker over the resolved pool. The recall step's `reason` strings
+pass through as the default fit line when rerank is off. Rerank reuses `_call_*` with
+`kind="rerank"` unchanged.
+
+### 4.5 Stage: Cache & response
+Cache key: `build_cache_key(user, q, scope, horizon, provider, mode="discovery")` — the
+mode slot carries `discovery`, so the existing 6h TTL, gzip, in-process hot cache, and
+invalidation hook all apply unchanged. Response payload mirrors the vibe-search shape
+plus:
+```json
+{
+  "engine": "mistral:discovery",
+  "discovery": true,
+  "resolved_count": 9,
+  "suggested_count": 14,
+  "yield": 0.64,
+  "results": [ { ...album row..., "is_discovery": true, "llm_reason": "..." } ]
+}
+```
+All fields through `safe_str/safe_int/safe_float`; `_sanitize_payload` applied; zero raw
+NaN (existing invariant).
+
+## 5. Datastore Job Record (background execution)
+
+New kind **`VibeDiscoveryJob`**, key `user::LOWER(TRIM(q))`, entity fields:
+`status` (`pending|done|failed`), `payload` (gzipped JSON, written on `done`),
+`error` (short string, on `failed`), `created_ts`, TTL 6h (matches cache TTL).
+
+Lifecycle:
+- **Pre-warm:** at the end of every successful `llm_vibe_search()`, if the query
+  qualifies (§6), spawn a daemon thread that computes discovery and writes the job
+  record + cache. Fire-and-forget: thread failure is logged and ignored.
+- **Click-time route:** `GET /api/crate/vibe-discovery?q=...&provider=...&rerank=0|1`
+  1. Cache hit (`mode=discovery`) → 200 immediately.
+  2. Job record `done` → 200.
+  3. Job record `pending` → **202** `{job_id}` → client polls ≤ 8s.
+  4. No record → compute synchronously (bounded by `VIBE_LLM_TIMEOUT` + resolve) and
+     write record + cache. Worst case ≈ 3–5s, identical to a no-pre-warm world.
+
+**Cloud Run caveat (explicit):** request-scoped CPU may be throttled after the response
+returns, so pre-warm threads can die silently. This is acceptable by design — the
+click-time synchronous path covers every loss — but production hardening (phase 2) is a
+Cloud Tasks hand-off, not always-allocated CPU.
+
+## 6. Pre-warm Trigger Rules (cost control)
+
+Pre-warm only when ALL hold:
+1. The just-completed vibe search was **not** a fallback and **not** a cache hit
+   (fallback results are low-confidence; cached queries were already warmed).
+2. Compiler intent flags "discovery-worthiness": any of — `clean_vibe_query` non-empty
+   AND (moods present OR ≥2 expanded_terms OR macro_genres present). Pure
+   artist/label lookups ("4ad records from the 80s") do not pre-warm.
+3. In-process daily counter `< VIBE_DISCOVERY_PREWARM_DAILY_CAP` (default 400;
+   resets on instance restart — approximate by design, it's a guardrail not billing).
+4. `VIBE_DISCOVERY_PREWARM` env is not `0` (default on).
+
+## 7. Route & UI Contract
+
+- Route: `GET|/beta GET /api/crate/vibe-discovery` — params `q` (required),
+  `provider` (auto|mistral|gemini), `rerank` (0|1), `limit` (≤ 20, default 12).
+  Thin per invariant: parse → `services.vibe_discovery.vibe_discovery_search(...)` →
+  jsonify.
+- UI: `🔭 Dig Beyond the Crate` button on Explorer + Recommender vibe consoles,
+  enabled after a first in-crate search for the current query. Results render in a
+  "Beyond the Crate" section with the 🔎 badge; polling handles the 202 path with the
+  `🔍 Hunting beyond your crate…` banner. Reuse the engine/cached/fallback chips.
+- Scope/horizon: discovery ignores `scope` (whole catalog) but honors `horizon` only as
+  era context via compiler intent.
+
+## 8. Gatefold for Discovery Results (three tiers)
+
+1. **v1 — Lite gatefold:** the modal renders from Spotify metadata (cover, artist,
+   release date, label, genres, tracklist via existing `/api/album/<id>/tracks`) plus an
+   LLM one-paragraph summary generated on first open and cached to Datastore
+   (`VibeDiscoveryNotes` kind, key = spotify album id, 30d TTL). Cards remain visually
+   distinct until enriched.
+2. **v1.5 — Lazy archival:** first lite-gatefold open enqueues a background enrichment
+   job (Discogs/Pitchfork/Wikipedia) into the existing pipeline; card shows
+   "archiving…" and the full gatefold on revisit.
+3. **Invariant:** never render the full gatefold chrome on an unenriched album — lite
+   mode is a distinct, intentional presentation.
+
+## 9. Fallback Chain (never fail, never empty)
+
+1. Recall fails (timeout/HTTP/JSON) → try resolved-only path is impossible → return
+   in-crate results with a banner chip `🔭 Discovery unavailable — showing crate matches`.
+2. Recall OK, resolution yield < 3 → empty-state copy (§3.6), HTTP 200 with
+   `results_count: 0`, `yield` reported.
+3. Rerank (if requested) fails → keep recall-order results (already reason-annotated).
+4. Cache/job writes fail → serve payload anyway (existing vibe_llm behavior).
+Parity with APP-19: `llm_vibe_search` never raises; neither does discovery.
+
+## 10. Environment & Configuration
+
+| Var | Default | Purpose |
+| :-- | :-- | :-- |
+| `VIBE_DISCOVERY_PREWARM` | `1` | Master switch for speculative pre-warm |
+| `VIBE_DISCOVERY_PREWARM_DAILY_CAP` | `400` | Per-instance daily pre-warm guard |
+| `VIBE_DISCOVERY_MAX_SUGGESTIONS` | `15` | Recall prompt cap |
+| `VIBE_DISCOVERY_MAX_RESOLVED` | `12` | Post-resolve pool cap |
+| `VIBE_DISCOVERY_MATCH_THRESHOLD` | `0.60` | Resolver album-name similarity floor |
+| `VIBE_LLM_TIMEOUT`, `VIBE_LLM_PROVIDER`, `GEMINI_MODEL` | (APP-19) | Shared with vibe_llm |
+
+No new secrets. No new dependencies (`difflib` stdlib; spotipy already present).
+
+## 11. Cost & Latency Model (1k vibe searches/day, ~15% discovery clicks)
+
+| Path | Latency to useful UI | LLM cost/mo (uncached) |
+| :-- | :-- | :-- |
+| Pre-warm hit (target ≥ 60% of clicks) | ~100–200 ms (cache) | $0 (already spent at search time) |
+| Pre-warm in-flight → 202 poll | ~2–4 s after click | $0 |
+| Cold synchronous | ~3–5 s | recall ~$0.001/call |
+| Pre-warm overhead | 0 (background) | ~$1.2/mo (≈130 qualifying × 30d) |
+| Datastore | unchanged (6h TTL kinds) | — |
+
+Well inside the APP-19 cost envelope; discovery is a deliberate low-frequency action.
+
+## 12. Files Changed / Created
+
+| File | Change |
+| :-- | :-- |
+| `src/report_v2/services/vibe_discovery.py` | NEW ~400 lines: prompts, recall/resolve/rerank orchestration, job helpers |
+| `src/report_v2/services/vibe_llm.py` | MOD: export compiler helpers for reuse; pre-warm hook at end of `llm_vibe_search` |
+| `src/report_v2/services/datastore.py` | MOD: `VibeDiscoveryJob` + `VibeDiscoveryNotes` get/save (same gzip+TTL pattern) |
+| `src/report_v2/routes/crate.py` | MOD: one thin route |
+| `src/report_v2/templates/explorer.html`, `recommend.html` | MOD: 🔭 button, discovery section, 🔎 badge, polling banner |
+| `tests/test_vibe_discovery.py` | NEW: see §13 |
+| `scripts/eval_vibe_llm.py` | MOD: `--mode discovery`, resolution-yield metric column |
+| `tests/UI_TESTING_RUNBOOK.md` | MOD: 🔭 discovery checklist + prompt kit extension |
+
+## 13. Test Plan (unit, all mocked HTTP/SDK)
+
+- Recall JSON validation: shape, clamping, reason-length caps, truncated-JSON salvage reuse.
+- Resolver: fuzzy thresholds (accept/accept-with-the/reject), year tolerance, unresolvable
+  discard, owned-ID exclusion, dedupe, cap.
+- Fingerprint builder: artists/genres/decades from mock catalog; empty-crate behavior.
+- Trigger rules: fallback result no-pre-warm; cache-hit no-pre-warm; label-only query
+  no-pre-warm; cap enforcement.
+- Job record: pending→done lifecycle, 202 path, failed path, TTL.
+- Route: 200/202/empty-state; thin-route assertion (no LLM imports at route level).
+- Fallback chain: recall failure → crate banner path; low-yield empty state; rerank
+  failure passthrough.
+- NaN safety: payload through `_sanitize_payload` with hostile floats.
+- Target: ~35–40 new tests; suite must stay green via
+  `.venv/bin/python3 -m unittest discover tests`.
+
+**Eval harness:** the 20-query kit runs under `--mode discovery`. New metrics per query:
+`resolved_count / suggested_count` (yield) and a manual-vibe-fit column; discovery has no
+in-crate ground truth, so relevance is eyeball-judged against the query constraints.
+
+## 14. Rollout
+
+1. Build on `feat/app-19b-vibe-discovery` off post-merge master.
+2. Local QA with the UI runbook section + eval harness (`--mode discovery`).
+3. Deploy keys: none new. Deploy with `VIBE_DISCOVERY_PREWARM=1`.
+4. Watch: Cloud Run logs (`Vibe discovery (provider) ok: Xms`), yield metric in eval,
+   Spotify 429s (none expected), Datastore entity counts.
+5. Phase 2 candidates: Cloud Tasks for durable pre-warm; Apple Music resolution;
+   auto-enrichment of high-click discoveries into the full archive.
+
+## 15. Open Questions (block nothing; resolve during build)
+
+1. Should discovered albums be excludeable by a "not on vinyl / hard-to-find" heuristic
+   (Discogs availability), or is out-of-print serendipity a feature? *(Lean: feature.)*
+2. Rerank on discovery: default off (reasons from recall) — promote to a second toggle
+   only if eval shows ordering gains.
+3. `APP-20` vs `APP-19B` numbering — session-closer decides at ledger sync.
