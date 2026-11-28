@@ -14,7 +14,8 @@ Provider-pluggable LLM layer on top of the deterministic hybrid ranker
   grounding — any hallucinated ID not present in the candidate pool is discarded.
 
 Invariants:
-- Provider abstraction: Mistral (Mistral Small 4 / Ministral 3 14B) and Gemini
+- Provider abstraction: Mistral (compiler defaults to `mistral-small-latest`; point
+  `MISTRAL_RERANKER_MODEL` at Ministral 3 14B's catalog ID when available) and Gemini
   (2.5 Flash-Lite) adapters via environment/Secret Manager keys, strict request
   timeout (default 2.5s), and structured JSON schema validation.
 - Deterministic fallback: missing API keys, timeouts, HTTP errors, or invalid JSON
@@ -42,8 +43,8 @@ from services.bigquery import safe_float, safe_int, safe_str
 logger = logging.getLogger(__name__)
 
 DEFAULT_PROVIDER = "mistral"
-DEFAULT_MISTRAL_COMPILER_MODEL = "mistral-small-4"
-DEFAULT_MISTRAL_RERANKER_MODEL = "ministral-3-14b"
+DEFAULT_MISTRAL_COMPILER_MODEL = "mistral-small-latest"
+DEFAULT_MISTRAL_RERANKER_MODEL = "mistral-small-latest"
 DEFAULT_GEMINI_MODEL = "gemini-2.5-flash-lite"
 
 MISTRAL_API_URL = "https://api.mistral.ai/v1/chat/completions"
