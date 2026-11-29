@@ -101,6 +101,30 @@ _DISCOVERY_SYSTEM_PROMPT = (
     '"year": integer or null, "reason": str under 80 characters}]}. Return ONLY the JSON object.'
 )
 
+_COMPILER_SYSTEM_PROMPT_DISCOVERY = (
+    "You are the SpinSleeve Vibe Compiler for a personal vinyl crate app. "
+    "Convert the user's free-text music request into strict JSON with EXACTLY these keys: "
+    "macro_genres (array; empty if unclear), "
+    "moods (array of lowercase mood adjectives), "
+    "era_min (integer year or null), era_max (integer year or null), "
+    "excluded_moods (array), "
+    "expanded_terms (array of short search phrases), "
+    'mode (string: "targeted" when the request names an artist or label or describes a '
+    'concrete artifact like cover artwork, sleeve imagery, or a specific year; "vibe" '
+    'otherwise), '
+    "named_artists (array of artist names explicitly mentioned in the request; empty if none). "
+    "Never invent album or artist names. Return ONLY the JSON object."
+)
+
+_TARGETED_HINT_RE = re.compile(
+    r"\b(cover|sleeve|artwork|image|photo|picture|who (?:sang|made|recorded|did)|"
+    r"which album|that album|the one with)\b", re.I)
+
+
+def _looks_targeted(query: str) -> bool:
+    """Heuristic fallback when the compiler omits the mode field."""
+    return bool(_TARGETED_HINT_RE.search(query or ""))
+
 
 # ---------------------------------------------------------------------------
 # Catalog, fingerprint, owned exclusion (mirrors the app's in-process path)
@@ -200,10 +224,22 @@ def build_owned_exclusion(albums: List[Dict[str, Any]]) -> Tuple[set, set]:
 # ---------------------------------------------------------------------------
 
 def run_compiler(provider: str, query: str) -> Dict[str, Any]:
-    """Runs the existing APP-19 Vibe Compiler via services.vibe_llm adapters."""
-    from services.vibe_llm import _PROVIDER_CALLERS, _COMPILER_SYSTEM_PROMPT, validate_compiler_intent
+    """Runs the Vibe Compiler with discovery extensions: mode + named_artists.
+    kind='rerank' only selects the larger token budget (same default model)."""
+    from services.vibe_llm import _PROVIDER_CALLERS, validate_compiler_intent
     user_prompt = f"Vibe request: {query}\nLibrary scope: discovery\nTime horizon: all_time"
-    intent = validate_compiler_intent(_PROVIDER_CALLERS[provider]("compiler", _COMPILER_SYSTEM_PROMPT, user_prompt))
+    raw = _PROVIDER_CALLERS[provider]("rerank", _COMPILER_SYSTEM_PROMPT_DISCOVERY, user_prompt)
+    intent = validate_compiler_intent(raw)
+    mode = str(raw.get("mode") or "").strip().lower()
+    if mode not in ("targeted", "vibe"):
+        mode = "targeted" if _looks_targeted(query) else "vibe"
+    named = []
+    for a in (raw.get("named_artists") or [])[:5]:
+        artist = str(a or "").strip()
+        if artist:
+            named.append(artist)
+    intent["mode"] = mode
+    intent["named_artists"] = named
     print(f"   [Compiler intent: {json.dumps(intent, ensure_ascii=False)}]")
     return intent
 
@@ -301,24 +337,73 @@ def validate_suggestions(data: Dict[str, Any]) -> List[Dict[str, Any]]:
     return out
 
 
-def run_recall(provider: str, query: str, intent: Dict[str, Any],
-               fingerprint: Dict[str, Any], owned_pairs: set,
-               samples: int = 1) -> List[Dict[str, Any]]:
-    """Stage 2: LLM world-knowledge recall grounded by fingerprint + owned sample.
-    With samples > 1, unions and dedupes N independent recall passes for higher
-    coverage (catches albums a single sample misses)."""
-    owned_sample = sorted(f"{a} :: {b}" for a, b in list(owned_pairs)[:40])
+def fetch_artist_discography(sp, artist: str, limit: int = 50) -> List[Dict[str, Any]]:
+    """Deterministic grounding for targeted queries: the artist's real Spotify
+    albums, so recall selects from verified titles instead of world knowledge."""
+    if sp is None:
+        return []
+    try:
+        items = (sp.search(q=f"artist:{artist}", type="album", limit=limit).get("albums") or {}).get("items") or []
+    except Exception:
+        return []
+    out = []
+    for it in items:
+        name = str(it.get("name") or "").strip()
+        if not name:
+            continue
+        out.append({
+            "artist": (it.get("artists") or [{}])[0].get("name", artist),
+            "album": name,
+            "year": _parse_year(it.get("release_date")),
+        })
+    return out[:30]
+
+
+def build_recall_prompts(query: str, intent: Dict[str, Any], fingerprint: Dict[str, Any],
+                         owned_sample: List[str], discography: Dict[str, List[Dict[str, Any]]]
+                         ) -> Tuple[str, str]:
+    """Assembles the recall (system, user) prompt pair; discography only injected
+    for targeted queries."""
+    system_prompt = _DISCOVERY_SYSTEM_PROMPT
+    if discography:
+        system_prompt += (" A VERIFIED DISCOGRAPHY is provided in the user message: select "
+                          "suggestions primarily from those real titles, prioritizing the "
+                          "ones matching the described concrete attribute.")
     user_prompt = (
         f"Vibe request: {query}\n"
-        f"Compiled intent: {json.dumps(intent, ensure_ascii=False)}\n"
+        f"Request mode: {intent.get('mode', 'vibe')}\n"
+        f"Compiled intent: {json.dumps({k: v for k, v in intent.items() if k != 'named_artists'}, ensure_ascii=False)}\n"
         f"Listener taste fingerprint: {json.dumps(fingerprint, ensure_ascii=False)}\n"
         f"Albums the listener already owns (do NOT suggest these): {json.dumps(owned_sample, ensure_ascii=False)}"
     )
+    if discography:
+        user_prompt += f"\nVerified Spotify discography: {json.dumps(discography, ensure_ascii=False)}"
+    return system_prompt, user_prompt
+
+
+def run_recall(provider: str, query: str, intent: Dict[str, Any],
+               fingerprint: Dict[str, Any], owned_pairs: set,
+               samples: int = 1, sp=None) -> List[Dict[str, Any]]:
+    """Stage 2: LLM world-knowledge recall grounded by fingerprint + owned sample.
+    Targeted queries additionally ground the prompt with the named artists' real
+    Spotify discographies. With samples > 1, unions and dedupes N independent
+    recall passes for higher coverage."""
+    owned_sample = sorted(f"{a} :: {b}" for a, b in list(owned_pairs)[:40])
+    discography: Dict[str, List[Dict[str, Any]]] = {}
+    if intent.get("mode") == "targeted":
+        for artist in intent.get("named_artists", []):
+            albums = fetch_artist_discography(sp, artist)
+            if albums:
+                discography[artist] = albums
+        if intent.get("named_artists") and not discography:
+            print("   [!] Targeted query but no discography resolved; falling back to vibe recall")
+    system_prompt, user_prompt = build_recall_prompts(
+        query, intent, fingerprint, owned_sample, discography)
     seen = set()
     all_suggestions: List[Dict[str, Any]] = []
     for _ in range(max(1, samples)):
         try:
-            data = _call_llm_recall(provider, _DISCOVERY_SYSTEM_PROMPT, user_prompt)
+            data = _call_llm_recall(provider, system_prompt, user_prompt)
         except Exception as e:
             if not all_suggestions:
                 raise
@@ -609,7 +694,8 @@ def evaluate_query(query: str, provider: str, albums: List[Dict[str, Any]],
 
     started = time.perf_counter()
     try:
-        suggestions = run_recall(provider, query, intent, fingerprint, owned_pairs, samples=samples)
+        suggestions = run_recall(provider, query, intent, fingerprint, owned_pairs,
+                                 samples=samples, sp=sp)
     except Exception as e:
         timings["recall_ms"] = (time.perf_counter() - started) * 1000
         print(f"   [!] Recall failed after {timings['recall_ms']:.0f}ms: {e}")
