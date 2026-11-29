@@ -42,6 +42,20 @@ Usage:
   # Interactive mode:
   .venv/bin/python3 scripts/eval_vibe_discovery.py
 
+Ground-truth scoring (PyYAML required locally: .venv/bin/pip install pyyaml):
+  # Frozen query set: runs scripts/runs/gt-<provider>-<ts>.jsonl + .score.md
+  .venv/bin/python3 scripts/eval_vibe_discovery.py --ground-truth scripts/ground_truth/vibe_queries.yaml
+
+  # Emit vibe-judgment template CSV for Google Sheets grading (see YAML header):
+  .venv/bin/python3 scripts/eval_vibe_discovery.py --ground-truth scripts/ground_truth/vibe_queries.yaml --emit-judgment template.csv
+
+  # After grading: export CSV (keep header query_id,query,rank,artist,album,reason,grade,notes),
+  # save as scripts/ground_truth/judged_<date>.csv; the harness auto-merges the newest one:
+  .venv/bin/python3 scripts/eval_vibe_discovery.py --ground-truth scripts/ground_truth/vibe_queries.yaml
+
+  # End-of-cycle holdout check (never inspected during tuning):
+  .venv/bin/python3 scripts/eval_vibe_discovery.py --ground-truth scripts/ground_truth/vibe_queries.yaml --holdout
+
 Environment:
   MISTRAL_API_KEY / GEMINI_API_KEY : LLM recall providers (at least one required)
   SPOTIPY_CLIENT_ID / SPOTIPY_CLIENT_SECRET : Spotify search grounding (unless --no-resolve)
@@ -63,6 +77,9 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..",
 
 CACHE_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".cache_vibe")
 CATALOG_CACHE_FILE = os.path.join(CACHE_DIR, "catalog_cache.json")
+RUNS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "runs")
+GROUND_TRUTH_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ground_truth")
+JUDGED_COLUMNS = ["query_id", "query", "rank", "artist", "album", "reason", "grade", "notes"]
 
 MAX_SUGGESTIONS = int(os.environ.get("VIBE_DISCOVERY_MAX_SUGGESTIONS", "15"))
 MAX_RESOLVED = int(os.environ.get("VIBE_DISCOVERY_MAX_RESOLVED", "12"))
@@ -816,6 +833,191 @@ def interactive_loop(**kwargs):
             break
 
 
+# ---------------------------------------------------------------------------
+# Ground-truth scoring (frozen YAML set + judged CSV merge)
+# ---------------------------------------------------------------------------
+
+def load_ground_truth(path: str) -> Dict[str, Any]:
+    """Loads the frozen ground-truth YAML (PyYAML is a local dev-only dependency;
+    the deployed app image never imports this script)."""
+    try:
+        import yaml
+    except ImportError:
+        print("[!] PyYAML required for ground-truth files. Install locally:")
+        print("    .venv/bin/pip install pyyaml")
+        sys.exit(1)
+    with open(path, "r", encoding="utf-8") as f:
+        data = yaml.safe_load(f)
+    if not isinstance(data, dict) or not data.get("queries"):
+        print(f"[!] Ground-truth file has no 'queries': {path}")
+        sys.exit(1)
+    return data
+
+
+def _suggestion_rank(payload: Dict[str, Any], expected: List[str]) -> Optional[int]:
+    """1-based rank of the first suggestion (raw or resolved) matching any expected
+    substring, in served order. None = no hit."""
+    ordered = [str(s.get("album") or "") for s in payload.get("suggestions", [])]
+    ordered += [str(r.get("album_name") or "") for r in payload.get("results", [])]
+    for i, name in enumerate(ordered, 1):
+        if any(e in name.lower() for e in expected):
+            return i
+    return None
+
+
+def _violations(payload: Dict[str, Any], forbidden: List[str]) -> List[str]:
+    """Forbidden substrings found in suggested album names or reasons."""
+    if not forbidden:
+        return []
+    texts = [str(s.get("album") or "") + " | " + str(s.get("reason") or "")
+             for s in payload.get("suggestions", [])]
+    return [f for f in forbidden
+            if any(f in t.lower() for t in texts)]
+
+
+def load_judged(path: str) -> Dict[str, Dict[int, int]]:
+    """Parses a judged_*.csv (G-Sheet export) into {query_id: {rank: grade}}."""
+    import csv
+    out: Dict[str, Dict[int, int]] = {}
+    with open(path, "r", encoding="utf-8-sig", newline="") as f:
+        for row in csv.DictReader(f):
+            qid = str(row.get("query_id") or "").strip()
+            try:
+                rank = int(float(row.get("rank")))
+            except (TypeError, ValueError):
+                continue
+            try:
+                grade = int(float(str(row.get("grade") or "").strip()))
+            except (TypeError, ValueError):
+                continue  # unjudged row
+            if qid:
+                out.setdefault(qid, {})[rank] = max(0, min(2, grade))
+    return out
+
+
+def load_latest_judged() -> Optional[str]:
+    """Newest judged_*.csv in the ground-truth dir, or None."""
+    import glob
+    candidates = sorted(glob.glob(os.path.join(GROUND_TRUTH_DIR, "judged_*.csv")))
+    return candidates[-1] if candidates else None
+
+
+def vibe_score(grades: Dict[int, int], top_k: int = 10) -> Optional[float]:
+    """score@k for a judged query: (2s + 0.5*1s) / n_judged, over the top-k rows."""
+    judged = {r: g for r, g in grades.items() if r <= top_k}
+    if not judged:
+        return None
+    return round(sum(2 if g == 2 else 0.5 if g == 1 else 0.0 for g in judged.values()) / len(judged), 3)
+
+
+def emit_judgment_template(rows: List[Tuple[Dict[str, Any], Optional[Dict[str, Any]]]],
+                           path: str) -> None:
+    """Writes the G-Sheet grading template: top-10 suggestions per vibe query, grade
+    column blank. Import into Sheets, grade, export as CSV with the SAME header."""
+    import csv
+    os.makedirs(os.path.dirname(os.path.abspath(path)) or ".", exist_ok=True)
+    with open(path, "w", encoding="utf-8", newline="") as f:
+        w = csv.writer(f)
+        w.writerow(JUDGED_COLUMNS)
+        for qd, payload in rows:
+            if qd.get("mode", "vibe") != "vibe" or payload is None:
+                continue
+            for i, s in enumerate(payload.get("suggestions", [])[:10], 1):
+                w.writerow([qd["id"], qd["query"], i, s.get("artist", ""),
+                            s.get("album", ""), s.get("reason", ""), "", ""])
+    print(f"[✓] Judgment template written: {path} (import into Google Sheets, grade, export CSV)")
+
+
+def score_run(rows: List[Tuple[Dict[str, Any], Optional[Dict[str, Any]]]],
+              judged_path: Optional[str]) -> str:
+    """Builds the Markdown scoring report: auto-scored targeted metrics + system
+    metrics per query, and merged human vibe scores when a judged CSV exists."""
+    judged = load_judged(judged_path) if judged_path else {}
+    lines = [
+        f"# Ground-truth scoring run — judged source: {judged_path or 'none (vibe queries ungraded)'}",
+        "",
+        "| id | query | mode | routed | hit | MRR | yield | vibe score@10 | violations |",
+        "| :-- | :-- | :-- | :-- | :-- | ---: | ---: | ---: | :-- |",
+    ]
+    targeted = vibe = 0
+    hits = 0
+    mrr_sum = 0.0
+    vibe_scores = []
+    routed_ok = 0
+    for qd, p in rows:
+        qid, mode = qd["id"], qd.get("mode", "vibe")
+        if p is None:
+            lines.append(f"| {qid} | {qd['query']} | {mode} | — | ERR | — | — | — | recall failed |")
+            continue
+        expected = qd.get("expected_any") or []
+        forbidden = qd.get("forbidden_any") or []
+        viol = ", ".join(_violations(p, forbidden)) or "—"
+        yield_v = p.get("yield", 0.0)
+        if mode == "targeted":
+            targeted += 1
+            routed = p.get("mode") == "targeted"
+            routed_ok += 1 if routed else 0
+            rank = _suggestion_rank(p, expected) if expected else None
+            hit = "✓" if rank else ("—" if not expected else "✗")
+            if rank:
+                hits += 1
+                mrr_sum += 1.0 / rank
+            lines.append(f"| {qid} | {qd['query']} | {mode} | {'✓' if routed else '✗'} | {hit} | "
+                         f"{(1.0/rank if rank else 0):.2f} | {yield_v:.2f} | — | {viol} |")
+        else:
+            vibe += 1
+            score = vibe_score(judged.get(qid, {})) if judged else None
+            if score is not None:
+                vibe_scores.append(score)
+            lines.append(f"| {qid} | {qd['query']} | {mode} | — | — | — | {yield_v:.2f} | "
+                         f"{score if score is not None else 'ungraded'} | {viol} |")
+    lines.append("")
+    lines.append(f"**Aggregates:** targeted {hits}/{targeted} exact-hit, "
+                 f"MRR {mrr_sum/targeted:.2f}, routing {routed_ok}/{targeted}"
+                 if targeted else "**Aggregates:** no targeted queries")
+    if vibe_scores:
+        lines[-1] += f", vibe score@10 {sum(vibe_scores)/len(vibe_scores):.2f} (n={len(vibe_scores)} judged)"
+    elif vibe:
+        lines[-1] += f", {vibe} vibe queries ungraded (emit template, grade, re-run)"
+    return "\n".join(lines) + "\n"
+
+
+def run_ground_truth(args, kwargs_base: Dict[str, Any]):
+    """Runs the frozen ground-truth set (or holdout), archives the run JSONL in
+    runs/, scores it, and writes the .score.md report alongside."""
+    gt = load_ground_truth(args.ground_truth)
+    queries = gt.get("holdout", []) if args.holdout else gt.get("queries", [])
+    if not queries:
+        print("[!] No queries in selected set")
+        sys.exit(1)
+
+    provider, _ = resolve_provider_mode(args.provider, None)
+    ts = time.strftime("%Y%m%d-%H%M%S")
+    label = "holdout" if args.holdout else "gt"
+    json_path = args.json_path or os.path.join(RUNS_DIR, f"{label}-{provider}-{ts}.jsonl")
+    os.makedirs(RUNS_DIR, exist_ok=True)
+
+    kwargs = dict(kwargs_base)
+    kwargs["json_path"] = json_path
+    rows = []
+    for qd in queries:
+        print(f"\n>>> [{qd['id']}] {qd['query']}")
+        payload = evaluate_query(qd["query"], **kwargs)
+        rows.append((qd, payload))
+
+    judged_path = args.judged or load_latest_judged()
+    report = score_run(rows, judged_path)
+    report_path = os.path.splitext(json_path)[0] + ".score.md"
+    with open(report_path, "w", encoding="utf-8") as f:
+        f.write(report)
+    print("\n" + "=" * 118)
+    print(report)
+    print(f"[✓] Run archived: {json_path}")
+    print(f"[✓] Report: {report_path}")
+    if args.emit_judgment:
+        emit_judgment_template(rows, args.emit_judgment)
+
+
 def main():
     parser = argparse.ArgumentParser(description="APP-19B Vibe Discovery prototype harness")
     parser.add_argument("--query", "-q", help="Single query instead of the discovery suite")
@@ -830,6 +1032,12 @@ def main():
                         help="Independent recall passes unioned for higher suggestion coverage")
     parser.add_argument("--suite", default="both", choices=["vibe", "targeted", "both"],
                         help="Which built-in suite to run in non-interactive single-query mode")
+    parser.add_argument("--ground-truth", dest="ground_truth",
+                        help="Frozen ground-truth YAML (default: scripts/ground_truth/vibe_queries.yaml)")
+    parser.add_argument("--holdout", action="store_true", help="Run the holdout set instead of the main queries")
+    parser.add_argument("--judged", dest="judged", help="judged_*.csv to merge (default: newest in scripts/ground_truth/)")
+    parser.add_argument("--emit-judgment", dest="emit_judgment",
+                        help="Write the vibe-judgment template CSV for Google Sheets grading")
     args = parser.parse_args()
 
     print("[*] Initializing SpinSleeve Vibe Discovery prototype...")
@@ -865,7 +1073,7 @@ def main():
             print(f"[!] Dig baseline unavailable ({e}); continuing with discovery only")
             args.no_dig = True
 
-    kwargs = dict(
+    kwargs_base = dict(
         provider=provider, albums=albums, fingerprint=fingerprint,
         owned_pairs=owned_pairs, owned_keys=owned_keys, sp=sp,
         include_owned=args.include_owned, do_resolve=not args.no_resolve,
@@ -874,14 +1082,24 @@ def main():
         samples=max(1, args.samples),
     )
 
+    if args.ground_truth:
+        run_ground_truth(args, kwargs_base)
+        return
+
     if args.query:
-        evaluate_query(args.query, **kwargs)
-    else:
-        if args.suite in ("vibe", "both"):
-            run_suite([(f"Vibe {i+1}", q) for i, q in enumerate(DISCOVERY_QUERIES)], **kwargs)
-        if args.suite in ("targeted", "both"):
-            run_targeted_suite(TARGETED_QUERIES, **kwargs)
-        interactive_loop(**kwargs)
+        evaluate_query(args.query, **kwargs_base)
+        return
+
+    ts = time.strftime("%Y%m%d-%H%M%S")
+    kwargs_base["json_path"] = args.json_path or os.path.join(
+        RUNS_DIR, f"{args.suite}-{provider}-{ts}.jsonl")
+    os.makedirs(RUNS_DIR, exist_ok=True)
+    print(f"[*] Run archived: {kwargs_base['json_path']}")
+    if args.suite in ("vibe", "both"):
+        run_suite([(f"Vibe {i+1}", q) for i, q in enumerate(DISCOVERY_QUERIES)], **kwargs_base)
+    if args.suite in ("targeted", "both"):
+        run_targeted_suite(TARGETED_QUERIES, **kwargs_base)
+    interactive_loop(**kwargs_base)
 
 
 if __name__ == "__main__":
