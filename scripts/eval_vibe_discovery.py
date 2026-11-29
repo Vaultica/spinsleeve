@@ -39,7 +39,9 @@ Environment:
   MISTRAL_API_KEY / GEMINI_API_KEY : LLM recall providers (at least one required)
   SPOTIPY_CLIENT_ID / SPOTIPY_CLIENT_SECRET : Spotify search grounding (unless --no-resolve)
   VIBE_DISCOVERY_MAX_SUGGESTIONS (15), VIBE_DISCOVERY_MAX_RESOLVED (12),
-  VIBE_DISCOVERY_MATCH_THRESHOLD (0.60), VIBE_LLM_TIMEOUT (shared with APP-19)
+  VIBE_DISCOVERY_MATCH_THRESHOLD (0.60), VIBE_DISCOVERY_LLM_TIMEOUT (30s; recall
+  generates ~900 tokens, so unlike the APP-19 compiler it needs its own generous
+  budget — VIBE_LLM_TIMEOUT's 2.5-10s compiler clamp will time out)
 """
 import os
 import re
@@ -194,16 +196,23 @@ def run_compiler(provider: str, query: str) -> Dict[str, Any]:
     return intent
 
 
+def _recall_timeout() -> float:
+    """Recall needs its own generous timeout: ~900 output tokens vs the compiler's
+    ~150, so the APP-19 VIBE_LLM_TIMEOUT clamp (2.5-10s) reliably times out."""
+    timeout = float(os.environ.get("VIBE_DISCOVERY_LLM_TIMEOUT", "30"))
+    return max(1.0, min(120.0, timeout))
+
+
 def _call_llm_recall(provider: str, system_prompt: str, user_prompt: str) -> Dict[str, Any]:
     """Recall LLM adapter mirroring vibe_llm's provider calls, with the discovery
     budget (max_tokens 900). Kept local so the app service stays untouched."""
     import requests
     from services.vibe_llm import (
-        VibeLLMError, _extract_json, _llm_timeout,
+        VibeLLMError, _extract_json,
         MISTRAL_API_URL, GEMINI_API_URL,
         DEFAULT_MISTRAL_COMPILER_MODEL, DEFAULT_GEMINI_MODEL,
     )
-    timeout = _llm_timeout()
+    timeout = _recall_timeout()
     if provider == "mistral":
         api_key = os.environ.get("MISTRAL_API_KEY", "").strip()
         if not api_key:
@@ -446,7 +455,14 @@ def evaluate_query(query: str, provider: str, albums: List[Dict[str, Any]],
     timings["compile_ms"] = (time.perf_counter() - started) * 1000
 
     started = time.perf_counter()
-    suggestions = run_recall(provider, query, intent, fingerprint, owned_pairs)
+    try:
+        suggestions = run_recall(provider, query, intent, fingerprint, owned_pairs)
+    except Exception as e:
+        timings["recall_ms"] = (time.perf_counter() - started) * 1000
+        print(f"   [!] Recall failed after {timings['recall_ms']:.0f}ms: {e}")
+        print("       (recall emits ~900 tokens; give it room with "
+              "VIBE_DISCOVERY_LLM_TIMEOUT=60, or try --provider gemini)")
+        return None
     timings["recall_ms"] = (time.perf_counter() - started) * 1000
     print(f"   [Recall: {len(suggestions)} suggestions in {timings['recall_ms']:.0f}ms]")
 
