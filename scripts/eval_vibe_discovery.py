@@ -399,6 +399,12 @@ def resolve_suggestions(suggestions: List[Dict[str, Any]], sp,
 # Reporting
 # ---------------------------------------------------------------------------
 
+def _osc_link(url: str, text: str) -> str:
+    """Wraps text in an OSC 8 terminal hyperlink (rendered as plain text where
+    unsupported). Input text is expected pre-padded so column alignment survives."""
+    return f"\033]8;;{url}\007{text}\033]8;;\007"
+
+
 def display_results(query: str, provider: str, suggestions: List[Dict[str, Any]],
                     resolved: List[Dict[str, Any]], discarded: List[Dict[str, Any]],
                     timings: Dict[str, float]):
@@ -411,18 +417,23 @@ def display_results(query: str, provider: str, suggestions: List[Dict[str, Any]]
           f"compile={timings.get('compile_ms', 0):.0f}ms recall={timings.get('recall_ms', 0):.0f}ms "
           f"resolve={timings.get('resolve_ms', 0):.0f}ms")
     print(f"{'='*118}")
-    print(f"{'#':<4} {'Sim':<6} {'Year':<5} {'Artist - Album (resolved)':<44} {'Why (LLM)'}")
+    print(f"{'#':<4} {'Sim':<6} {'Year':<5} {'Artist - Album (resolved, linked)':<44} {'Why (LLM)'}")
     print("─" * 118)
     for i, r in enumerate(resolved, 1):
         artist_album = f"{r['artist_name']} - {r['album_name']}"
         if len(artist_album) > 42:
             artist_album = artist_album[:40] + ".."
+        album_cell = _osc_link(r["album_url"], artist_album.ljust(44))
         print(f"{i:<4} {r['match_similarity']:<6.2f} {str(r.get('release_year') or '—')[:4]:<5} "
-              f"{artist_album:<44} {r['llm_reason']}")
+              f"{album_cell} {r['llm_reason']}")
     if discarded:
         print(f"\n   Discarded suggestions ({len(discarded)}):")
         for d in discarded:
             print(f"   ✗ {d['artist']} - {d['album']} ({d.get('year') or '?'}) — {d['status']}")
+    if resolved:
+        print(f"\n   Spotify links (click to assess):")
+        for i, r in enumerate(resolved, 1):
+            print(f"   {i}. {r['album_url']}  ({r['artist_name']} - {r['album_name']})")
     print("─" * 118)
 
 
