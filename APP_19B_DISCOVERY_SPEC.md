@@ -4,6 +4,8 @@
 > ledger at session close — numbering is the session-closer's call).
 > **Parent:** APP-19 LLM Vibe Digger (PR #13). This spec reuses its provider adapters,
 > compiler, reranker, cache, fallback chain, and UI patterns.
+> **Amendment:** §16 extends APP-19 with entity-attribute search (personnel, track
+> names); its APP-19B-scoped piece rides this build.
 > **Guardrails for the build:** do NOT edit `CHANGELOG.md`, `PROJECT_ROADMAP.md`,
 > `src/report_v2/app_config.py`, or `firebase.json`. No `gcloud run deploy`, no
 > `firebase deploy`, no live BigQuery/Datastore mutations outside the documented cache
@@ -350,3 +352,114 @@ in-crate ground truth, so relevance is eyeball-judged against the query constrai
 2. Rerank on discovery: default off (reasons from recall) — promote to a second toggle
    only if eval shows ordering gains.
 3. `APP-20` vs `APP-19B` numbering — session-closer decides at ledger sync.
+
+---
+
+## 16. Amendment: Entity-Attribute Search in the Vibe Digger (APP-19)
+
+> **Status:** design only — documented on the APP-19B prototype PR (#16) for review;
+> implementation lands in APP-19 after the ground-truth baseline cycle. Nothing in this
+> section blocks the APP-19B build.
+
+### 16.1 Problem
+
+Entity-attribute queries fail **inside the crate** while discovery resolves them easily,
+because the LLM holds world knowledge but the crate corpus does not:
+
+- **Personnel**: "albums with Robert Fripp on guitar" — only 2 of 2,115 crate albums
+  mention Fripp anywhere in the searchable corpus (Bowie — *Heroes*, The Roches —
+  *The Roches*). Session musicians, producers, and side players are mostly absent.
+- **Track names**: "albums with a track called X" — track names are not materialized
+  in the album-level corpus at all, so the digger has zero signal.
+- **Compiler schema gap**: `_COMPILER_SYSTEM_PROMPT` emits
+  `macro_genres / moods / expanded_terms / era_*` only. "Robert Fripp" gets diluted into
+  `expanded_terms` as a free-text fragment, where it competes with mood terms and
+  reaches the scorer with no dedicated weight.
+
+Discovery (APP-19B) answers these queries via recall + `sp.search` grounding, but a
+user who *owns* the right album gets pointed outside their library.
+
+### 16.2 Design Pattern
+
+Compiler emits **structured entities**; the scorer applies **deterministic boosts**
+against catalog fields. Same trust model as the rest of APP-19:
+
+```text
+query ─▶ compiler ─▶ { ...existing intent..., named_people: [], named_tracks: [] }
+                        │
+                        ├─ personnel boost   vs album.personnel / album_description
+                        ├─ track boost       vs album.track_names (see 16.4)
+                        └─ existing genre/mood/term scoring (unchanged weights)
+```
+
+- No new LLM calls.
+- No catalog re-embedding.
+- No request-time BigQuery (all boosts run against the in-process catalog cache).
+
+### 16.3 Compiler Schema Extension (APP-19)
+
+| Field | Type | Prompt instruction |
+| :-- | :-- | :-- |
+| `named_people` | `string[]`, ≤ 3 | Proper names of musicians, producers, engineers the user names as an attribute of the album ("with Robert Fripp on guitar" → `["Robert Fripp"]`); empty when absent |
+| `named_tracks` | `string[]`, ≤ 3 | Song titles the user says appear on the album ("albums with a track called *I Talk to the Wind*" → `["I Talk to the Wind"]`); empty when absent |
+
+- Add both fields to `_COMPILER_SYSTEM_PROMPT` and to `validate_compiler_intent`
+  (clamp to 3 entries, `safe_str` each, tolerate missing/extra keys as today).
+- One-word artist-like queries ("Fripp") stay in `expanded_terms` — only attribute
+  phrasing routes into `named_people`.
+
+### 16.4 Scoring Boosts (`vibe_search.py`)
+
+| Signal | Match | Miss | Applied against |
+| :-- | :-- | :-- | :-- |
+| `named_people` | `+0.45` | `−0.10` | `album.personnel`, `album_description` (case-insensitive substring) |
+| `named_tracks` (exact) | `+0.50` | `−0.10` | materialized `track_names` (exact, case/whitespace-normalized) |
+| `named_tracks` (fuzzy) | `+0.30` | — | `difflib` ratio ≥ 0.8 (typos: "tale of the wind") |
+
+- Boost magnitudes sit between mood (+) and macro-genre weights so one named entity
+  cannot outweigh a full genre+match conjunction.
+- Miss penalties only fire when the entity was emitted; albums with empty
+  `personnel`/`track_names` take the miss (sparse data is not a match).
+- `mode`/`explanation` surfaces which entity matched, so the UI can show
+  "matched: Robert Fripp".
+
+### 16.5 Track-Name Materialization (data change)
+
+Track names must reach the album-level corpus. One-time BigQuery change, executed
+QA-table-first per guardrails:
+
+1. `rematerialize_user_albums_features` (`services/bigquery.py`) adds
+   `STRING_AGG(DISTINCT track_name) AS track_names` grouped per album.
+2. Flows into catalog payload → 3-layer catalog cache → corpus rows exactly like
+   `personnel` already does (same row shape extension, `safe_str` on read).
+3. Validate on the QA table, compare entity-boost scoring on a frozen query sample,
+   then promote to the production table. No re-embedding required (lexical field,
+   not vector input).
+
+### 16.6 APP-19B Resolver Hardening (rides this build)
+
+When recall names a track (targeted lookups like "the album with *I Talk to the Wind*")
+the resolver currently trusts the suggested album name. Add one verification step:
+
+1. After a candidate album resolves, if the query implies a specific track, call
+   `sp.album_tracks(album_id)` (spotipy, already a dependency) and check the track
+   name against the album's real tracklist (difflib ≥ 0.8).
+2. **Demote, don't discard**: a failed check drops the suggestion below verified ones
+   and tags the reason "track_not_verified"; it is not silently dropped — the LLM may
+   have cited a compilation or alternate title.
+3. Budget: one extra API call per targeted resolution, ≤ 12 per search — inside the
+   existing Spotify rate envelope.
+
+### 16.7 Sequencing & Merge Notes
+
+| Order | Piece | Data change? | Notes |
+| :-- | :-- | :-- | :-- |
+| 1 | Compiler fields + personnel boost | No | Pure `vibe_search.py` + prompt; evalable immediately |
+| 2 | Track materialization + track boosts | Yes (BigQuery DDL, QA-first) | Blocked until §16.3 lands so scores are comparable |
+| 3 | Resolver track verification | No | Lands with the APP-19B build (this spec §13) |
+
+- PR #15 (vibe warm-up hardening) touches `vibe_search.py`; rebase order matters only
+  for conflict hygiene, not semantics — §16.4 boosts are additive.
+- Eval: extend `scripts/eval_vibe_search.py` scoring with a
+  `entity_hit` column (did the named person/track album rank ≤ 10) before shipping
+  §16.4, so the ground-truth sheet can grade the amendment with the same cycle.
