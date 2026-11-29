@@ -43,7 +43,8 @@ hallucination by construction.
    usually instant via pre-warm).
 4. Results render in a distinct section below in-crate results (or replacing them, per
    §7 toggle semantics), each card wearing a **🔎 Discovery** corner badge instead of a
-   play-count badge, with `llm_reason` as the fit line.
+   play-count badge, with `llm_reason` as the fit line. *(§7.5 refines this into a
+   tiered, fold-optimized layout with a sectioned payload.)*
 5. Every card links out to Spotify (existing `album_url` behavior) and offers the
    existing **1-click save** (`POST /api/save-album`) — discovered albums arrive as real
    Spotify IDs, so the conversion loop works with zero new backend.
@@ -133,7 +134,8 @@ plus:
 }
 ```
 All fields through `safe_str/safe_int/safe_float`; `_sanitize_payload` applied; zero raw
-NaN (existing invariant).
+NaN (existing invariant). *(§7.5 defines the UI-facing sectioned reshape of this
+payload; the flat `results` list remains the cache/storage shape.)*
 
 ## 5. Datastore Job Record (background execution)
 
@@ -181,6 +183,74 @@ Pre-warm only when ALL hold:
   `🔍 Hunting beyond your crate…` banner. Reuse the engine/cached/fallback chips.
 - Scope/horizon: discovery ignores `scope` (whole catalog) but honors `horizon` only as
   era context via compiler intent.
+
+## 7.5 Discovery Results UI Contract (tiers + sectioned payload)
+
+> Agreed during the prototype phase (`scripts/eval_vibe_discovery.py` session).
+> Refines §3/§7 for the vibe consoles; the flat `results` shape in §4.5 remains the
+> cache/storage form — this section defines the service-side reshape served to the UI.
+
+### Tier layout & order (fold-optimized)
+
+After the user clicks `🔍 Dig Beyond the Crate`, the console renders four tiers in this
+order — every scroll-stop carries new content:
+
+1. **Spotlight Curated Picks** — top 3 discovery rows (post-rerank when on, else
+   recall order). Hero cards: larger art, `llm_reason` as the visible curatorial
+   line, 🔎 badge, 1-click save. Rendered only when `len(spotlight) == 3`; never a
+   2-card spotlight (low yield demotes the whole section — see Edge cases).
+2. **Beyond the Crate** — first band of the remaining discovery rows (standard cards,
+   🔎 badge, `llm_reason` fit line).
+3. **In Your Crate** (user-facing name; "Crate Candidate Pool" is pipeline jargon and
+   stays internal) — the ~18 in-crate dig rows the user just generated. Rendered from
+   client-held data (zero latency, no new call), **collapsed by default** to a one-line
+   strip (`In Your Crate · 18 matches`) with expand. Preserves the discovery framing
+   ("what's missing from this shelf") without pushing new content below the fold.
+4. **More Suggestions** — remaining discovery rows below the crate section.
+
+Final tier order and the collapse default are A/B candidates for the UI runbook phase;
+the payload contract below keeps re-slicing server-side and cheap.
+
+### Sectioned response payload (server-defined boundaries)
+
+Section semantics are a product decision and live in the service layer, not the client.
+`vibe_discovery_search(...)` returns sections by name; the client never slices ranks:
+
+```json
+{
+  "mode": "vibe",
+  "spotlight": [ { ...album row..., "is_discovery": true, "llm_reason": "..." } ],
+  "suggestions": [ ...remaining resolved rows, ranked... ],
+  "meta": { "suggested_count": 14, "resolved_count": 9, "yield": 0.64,
+            "engine": "mistral:discovery", "cached": true }
+}
+```
+
+- Spotlight selection rules (top-3, per-artist diversity, low-yield demotion) are
+  enforced in `services/vibe_discovery.py` — one definition, changed server-side.
+- `mode` (§4.2 targeted/vibe classification) lets the UI swap presentation for
+  targeted lookups without a second endpoint.
+- Same `safe_str/safe_int/safe_float` + `_sanitize_payload` invariants apply.
+
+### Latency choreography (maps to §5)
+
+- **In Your Crate** renders instantly from the just-completed vibe-search payload the
+  client already holds — the dig click never blocks on it.
+- Discovery request, three paths (§5): pre-warm cache hit → ~100–200ms; job `pending`
+  → **202** + poll ≤8s with the `🔍 Hunting beyond your crate…` banner over the
+  spotlight slot; no record → synchronous ~3–5s. The crate tier keeps the page useful
+  throughout; spotlight + suggestions render together from one payload.
+
+### Edge cases
+
+- **Yield < 3** (§9 empty state): spotlight omitted; "Beyond the Crate" shows the
+  empty-state copy; **In Your Crate auto-expands** — it becomes the answer, present it
+  intentionally, never as a consolation.
+- **Recall fallback** (§9.1): `Discovery unavailable — showing crate matches` chip;
+  crate section auto-expands.
+- **mode == "targeted"**: no curated-spotlight frame; render a direct
+  "Matches for …" presentation (spotlight may be empty).
+- Engine/cached/fallback chips live on the section header, not per-card.
 
 ## 8. Gatefold for Discovery Results (three tiers)
 
