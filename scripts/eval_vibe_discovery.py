@@ -87,7 +87,9 @@ _DISCOVERY_SYSTEM_PROMPT = (
     "that do not exist). Diversify across artists and labels. Respect the era range "
     "when given. Never suggest albums from the owned sample. Lean into the mood and "
     "sonic character of the request over its literal genre words, while staying "
-    "inside the listener's taste neighborhood. "
+    "inside the listener's taste neighborhood. If the request describes cover artwork "
+    "or sleeve imagery (e.g. butterflies, a tree, a photograph), name famous real "
+    "albums whose cover art matches that description. "
     'Return strict JSON, no markdown: {"suggestions": [{"artist": str, "album": str, '
     '"year": integer or null, "reason": str under 80 characters}]}. Return ONLY the JSON object.'
 )
@@ -293,8 +295,11 @@ def validate_suggestions(data: Dict[str, Any]) -> List[Dict[str, Any]]:
 
 
 def run_recall(provider: str, query: str, intent: Dict[str, Any],
-               fingerprint: Dict[str, Any], owned_pairs: set) -> List[Dict[str, Any]]:
-    """Stage 2: LLM world-knowledge recall grounded by fingerprint + owned sample."""
+               fingerprint: Dict[str, Any], owned_pairs: set,
+               samples: int = 1) -> List[Dict[str, Any]]:
+    """Stage 2: LLM world-knowledge recall grounded by fingerprint + owned sample.
+    With samples > 1, unions and dedupes N independent recall passes for higher
+    coverage (catches albums a single sample misses)."""
     owned_sample = sorted(f"{a} :: {b}" for a, b in list(owned_pairs)[:40])
     user_prompt = (
         f"Vibe request: {query}\n"
@@ -302,8 +307,23 @@ def run_recall(provider: str, query: str, intent: Dict[str, Any],
         f"Listener taste fingerprint: {json.dumps(fingerprint, ensure_ascii=False)}\n"
         f"Albums the listener already owns (do NOT suggest these): {json.dumps(owned_sample, ensure_ascii=False)}"
     )
-    data = _call_llm_recall(provider, _DISCOVERY_SYSTEM_PROMPT, user_prompt)
-    return validate_suggestions(data)
+    seen = set()
+    all_suggestions: List[Dict[str, Any]] = []
+    for _ in range(max(1, samples)):
+        try:
+            data = _call_llm_recall(provider, _DISCOVERY_SYSTEM_PROMPT, user_prompt)
+        except Exception as e:
+            if not all_suggestions:
+                raise
+            print(f"   [!] Recall sample failed ({e}); continuing with {len(all_suggestions)} unioned")
+            continue
+        for s in validate_suggestions(data):
+            key = (_clean_name(s["artist"]), _clean_name(s["album"]))
+            if key in seen:
+                continue
+            seen.add(key)
+            all_suggestions.append(s)
+    return all_suggestions[:MAX_SUGGESTIONS * max(1, samples)]
 
 
 # ---------------------------------------------------------------------------
@@ -321,23 +341,43 @@ def build_spotify_client():
     return spotipy.Spotify(client_credentials_manager=client, requests_timeout=10)
 
 
+def _search_albums(sp, q: str, limit: int) -> List[Dict[str, Any]]:
+    try:
+        return (sp.search(q=q, type="album", limit=limit).get("albums") or {}).get("items") or []
+    except Exception as e:
+        raise RuntimeError(f"search_error ({type(e).__name__})") from e
+
+
+def _candidate_hits(s: Dict[str, Any], sp) -> Tuple[List[Dict[str, Any]], str]:
+    """Fallback chain mirroring routes/crate.py's save-album resolution: strict
+    field-filtered query, then plain text, then the artist's discography scored
+    locally (handles long/descriptive titles the strict index misses)."""
+    hits = _search_albums(sp, f"album:{s['album']} artist:{s['artist']}", 3)
+    if hits:
+        return hits, "album:artist"
+    hits = _search_albums(sp, f"{s['album']} {s['artist']}", 3)
+    if hits:
+        return hits, "plain-text"
+    return _search_albums(sp, f"artist:{s['artist']}", 50), "artist-discography"
+
+
 def resolve_suggestions(suggestions: List[Dict[str, Any]], sp,
                         owned_pairs: set, owned_keys: set,
                         include_owned: bool = False) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
-    """Resolves each suggestion to a real Spotify album. Artist equality is required,
-    album-name similarity >= MATCH_THRESHOLD, year within +/-2 when both known.
-    Non-qualifying suggestions are discarded with an explicit reason."""
+    """Resolves each suggestion to a real Spotify album via a three-attempt search
+    chain. Artist equality is required, album-name similarity >= MATCH_THRESHOLD,
+    year within +/-2 when both known. Non-qualifying suggestions are discarded
+    with an explicit reason."""
     resolved: List[Dict[str, Any]] = []
     discarded: List[Dict[str, Any]] = []
     seen_ids = set()
     for s in suggestions:
         if not isinstance(s, dict) or not s.get("artist") or not s.get("album"):
             continue
-        q = f"album:{s['album']} artist:{s['artist']}"
         try:
-            hits = (sp.search(q=q, type="album", limit=3).get("albums") or {}).get("items") or []
-        except Exception as e:
-            discarded.append(dict(s, status=f"search_error ({type(e).__name__})"))
+            hits, resolved_via = _candidate_hits(s, sp)
+        except RuntimeError:
+            discarded.append(dict(s, status="search_error"))
             continue
         if not hits:
             discarded.append(dict(s, status="no_search_results"))
@@ -382,6 +422,7 @@ def resolve_suggestions(suggestions: List[Dict[str, Any]], sp,
         seen_ids.add(album_id)
         images = hit.get("images") or []
         resolved.append({
+            "resolved_via": resolved_via,
             "album_id": album_id,
             "album_name": hit.get("name", ""),
             "artist_name": (hit.get("artists") or [{}])[0].get("name", ""),
@@ -436,7 +477,7 @@ def display_results(query: str, provider: str, suggestions: List[Dict[str, Any]]
     if resolved:
         print(f"\n   Spotify links (click to assess):")
         for i, r in enumerate(resolved, 1):
-            print(f"   {i}. {r['album_url']}  ({r['artist_name']} - {r['album_name']})")
+            print(f"   {i}. {r['album_url']}  ({r['artist_name']} - {r['album_name']}) via {r.get('resolved_via', '?')}")
     print("─" * 118)
 
 
@@ -550,7 +591,8 @@ def build_payload(query: str, provider: str, suggestions: List[Dict[str, Any]],
 def evaluate_query(query: str, provider: str, albums: List[Dict[str, Any]],
                    fingerprint: Dict[str, Any], owned_pairs: set, owned_keys: set,
                    sp, include_owned: bool, do_resolve: bool, json_path: Optional[str],
-                   user_id: str = "sergebou", with_dig: bool = True, dig_top_k: int = 8):
+                   user_id: str = "sergebou", with_dig: bool = True, dig_top_k: int = 8,
+                   samples: int = 1):
     print(f"\n🪙 QUERY: \"{query}\"")
     timings: Dict[str, float] = {}
 
@@ -560,7 +602,7 @@ def evaluate_query(query: str, provider: str, albums: List[Dict[str, Any]],
 
     started = time.perf_counter()
     try:
-        suggestions = run_recall(provider, query, intent, fingerprint, owned_pairs)
+        suggestions = run_recall(provider, query, intent, fingerprint, owned_pairs, samples=samples)
     except Exception as e:
         timings["recall_ms"] = (time.perf_counter() - started) * 1000
         print(f"   [!] Recall failed after {timings['recall_ms']:.0f}ms: {e}")
@@ -635,6 +677,8 @@ def main():
     parser.add_argument("--user", "-u", default="sergebou", help="User id for the in-crate dig baseline")
     parser.add_argument("--no-dig", action="store_true", help="Skip the in-crate APP-19 baseline dig")
     parser.add_argument("--dig-top-k", type=int, default=8, help="Results to show from the in-crate dig")
+    parser.add_argument("--samples", type=int, default=1,
+                        help="Independent recall passes unioned for higher suggestion coverage")
     args = parser.parse_args()
 
     print("[*] Initializing SpinSleeve Vibe Discovery prototype...")
@@ -676,6 +720,7 @@ def main():
         include_owned=args.include_owned, do_resolve=not args.no_resolve,
         json_path=args.json_path,
         user_id=args.user, with_dig=not args.no_dig, dig_top_k=args.dig_top_k,
+        samples=max(1, args.samples),
     )
 
     if args.query:
