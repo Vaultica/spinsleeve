@@ -1,0 +1,546 @@
+#!/usr/bin/env python3
+"""
+SpinSleeve Vibe Discovery Prototype Harness (APP-19B "Beyond the Crate")
+-------------------------------------------------------------------------
+Standalone prototype of the APP-19B discovery pipeline, for prompt & threshold
+fine-tuning BEFORE any app integration (no routes, no Datastore, no cache kinds):
+
+  1. Compiler (reuse)   : APP-19 Vibe Compiler intent via services/vibe_llm.py
+  2. Recall (new prompt): LLM world-knowledge suggestions (10-15 x {artist, album, year, reason})
+  3. Resolve (new)      : sp.search grounding per suggestion; artist equality +
+                          difflib similarity >= threshold + year tolerance;
+                          owned-album exclusion; dedupe by Spotify id
+  4. Report             : yield metrics + resolved/discarded table for manual vibe-fit scoring
+
+Taste fingerprint and owned-exclusion sample are built from the offline catalog
+snapshot (scripts/.cache_vibe/catalog_cache.json) exactly as the app will build
+them from the in-process catalog cache.
+
+Usage:
+  # Full discovery-oriented suite (mistral + gemini when keys are set):
+  .venv/bin/python3 scripts/eval_vibe_discovery.py
+
+  # Single query on one provider:
+  .venv/bin/python3 scripts/eval_vibe_discovery.py --query "japanese city pop" --provider mistral
+
+  # Recall only (no Spotify calls; pure LLM prompt inspection):
+  .venv/bin/python3 scripts/eval_vibe_discovery.py --query "early 80s hardcore" --no-resolve
+
+  # Keep owned albums instead of excluding them (debug the exclusion stage):
+  .venv/bin/python3 scripts/eval_vibe_discovery.py --query "blue note hard bop" --include-owned
+
+  # Persist the raw payload for cross-run comparisons:
+  .venbin/python3 scripts/eval_vibe_discovery.py --query "..." --json out.json
+
+  # Interactive mode:
+  .venv/bin/python3 scripts/eval_vibe_discovery.py
+
+Environment:
+  MISTRAL_API_KEY / GEMINI_API_KEY : LLM recall providers (at least one required)
+  SPOTIPY_CLIENT_ID / SPOTIPY_CLIENT_SECRET : Spotify search grounding (unless --no-resolve)
+  VIBE_DISCOVERY_MAX_SUGGESTIONS (15), VIBE_DISCOVERY_MAX_RESOLVED (12),
+  VIBE_DISCOVERY_MATCH_THRESHOLD (0.60), VIBE_LLM_TIMEOUT (shared with APP-19)
+"""
+import os
+import re
+import sys
+import json
+import time
+import difflib
+import argparse
+from typing import Any, Dict, List, Optional, Tuple
+
+sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "src", "report_v2")))
+
+CACHE_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".cache_vibe")
+CATALOG_CACHE_FILE = os.path.join(CACHE_DIR, "catalog_cache.json")
+
+MAX_SUGGESTIONS = int(os.environ.get("VIBE_DISCOVERY_MAX_SUGGESTIONS", "15"))
+MAX_RESOLVED = int(os.environ.get("VIBE_DISCOVERY_MAX_RESOLVED", "12"))
+MATCH_THRESHOLD = float(os.environ.get("VIBE_DISCOVERY_MATCH_THRESHOLD", "0.60"))
+YEAR_TOLERANCE = 2
+REASON_CHARS = 80
+
+DISCOVERY_QUERIES = [
+    "japanese city pop",
+    "early 80s hardcore punk",
+    "obscure 70s fusion spiritual jazz",
+    "dreamy shoegaze from the 90s",
+    "dusty 60s bossa nova on small labels",
+    "hypnotic desert blues from Mali",
+    "forgotten synth prog with tape textures",
+    "sunny West Coast yacht rock deep cuts",
+]
+
+_DISCOVERY_SYSTEM_PROMPT = (
+    "You are SpinSleeve's expert vinyl crate-digger with deep label, scene, and "
+    "discography knowledge. A listener is hunting for real albums OUTSIDE their "
+    "collection that match the vibe request. You receive the vibe request, the "
+    "compiled vibe intent, a taste fingerprint of the listener's collection, and a "
+    "sample of albums they already own. Suggest 10 to 15 REAL, widely-distributed "
+    "albums (no bootlegs, white labels, region-locked exclusives, or compilations "
+    "that do not exist). Diversify across artists and labels. Respect the era range "
+    "when given. Never suggest albums from the owned sample. Lean into the mood and "
+    "sonic character of the request over its literal genre words, while staying "
+    "inside the listener's taste neighborhood. "
+    'Return strict JSON, no markdown: {"suggestions": [{"artist": str, "album": str, '
+    '"year": integer or null, "reason": str under 80 characters}]}. Return ONLY the JSON object.'
+)
+
+
+# ---------------------------------------------------------------------------
+# Catalog, fingerprint, owned exclusion (mirrors the app's in-process path)
+# ---------------------------------------------------------------------------
+
+def load_catalog(offline: bool = True) -> List[Dict[str, Any]]:
+    """Loads the offline catalog snapshot (same file eval_vibe_llm.py reuses)."""
+    if offline and os.path.exists(CATALOG_CACHE_FILE):
+        with open(CATALOG_CACHE_FILE, "r", encoding="utf-8") as f:
+            albums = json.load(f)
+        if albums and len(albums) > 100:
+            print(f"[✓] Loaded catalog snapshot: {len(albums)} albums from {CATALOG_CACHE_FILE}")
+            return albums
+    print(f"[!] Catalog snapshot missing or thin: {CATALOG_CACHE_FILE}")
+    print("    Run first: .venv/bin/python3 scripts/eval_vibe_search.py --refresh-cache")
+    sys.exit(1)
+
+
+def _clean_name(value: Any) -> str:
+    return re.sub(r"\s+", " ", str(value or "").strip().lower())
+
+
+def _strip_noise(name: str) -> str:
+    """Removes remaster/deluxe/parenthetical noise before similarity scoring."""
+    name = re.sub(r"\((?:[^)]*(?:remaster|deluxe|expanded|bonus|edition)[^)]*)\)", " ", name, flags=re.I)
+    name = re.sub(r"\[(?:[^\]]*(?:remaster|deluxe|expanded|bonus|edition)[^\]]*)\]", " ", name, flags=re.I)
+    name = re.sub(r"\b(?:remastered|remaster|deluxe|expanded|bonus tracks?)\b(?:\s+\d{4})?", " ", name, flags=re.I)
+    return re.sub(r"\s+", " ", name).strip()
+
+
+def _punct_free(name: str) -> str:
+    return re.sub(r"[^\w\s]", "", name, flags=re.UNICODE).strip()
+
+
+def build_taste_fingerprint(albums: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """Builds the APP-19B taste fingerprint from the catalog snapshot (pure in-memory,
+    no BigQuery): top 15 artists by play score, top 8 macro genres, decade histogram,
+    5 favourite album names."""
+    artist_scores: Dict[str, float] = {}
+    genre_counter: Dict[str, int] = {}
+    decade_counter: Dict[str, int] = {}
+    for a in albums:
+        artist = _clean_name(a.get("artist_name") or a.get("album_artist_name"))
+        if artist:
+            artist_scores[artist] = artist_scores.get(artist, 0.0) + float(a.get("album_plays") or 0.0)
+        genre = str(a.get("macro_genre") or "").strip()
+        if genre and genre != "Other / Unclassified":
+            genre_counter[genre] = genre_counter.get(genre, 0) + 1
+        year = _parse_year(a.get("release_year") or a.get("year"))
+        if year:
+            decade_counter[f"{(year // 10) * 10}s"] = decade_counter.get(f"{(year // 10) * 10}s", 0) + 1
+
+    top_artists = [a for a, _ in sorted(artist_scores.items(), key=lambda kv: kv[1], reverse=True)[:15]]
+    top_genres = [g for g, _ in sorted(genre_counter.items(), key=lambda kv: kv[1], reverse=True)[:8]]
+    decades = [d for d, _ in sorted(decade_counter.items(), key=lambda kv: _decade_sort(kv[0]), reverse=True)]
+    favourites = [_clean_name(a.get("album_name")) for a in
+                  sorted(albums, key=lambda a: float(a.get("album_plays") or 0.0), reverse=True)[:5]]
+    return {
+        "top_artists": top_artists,
+        "top_genres": top_genres,
+        "decade_histogram": decades,
+        "favourite_albums": [f for f in favourites if f],
+    }
+
+
+def _decade_sort(label: str) -> int:
+    try:
+        return int(label.replace("s", ""))
+    except ValueError:
+        return 0
+
+
+def _parse_year(value: Any) -> Optional[int]:
+    try:
+        year = int(str(value).strip()[:4])
+    except (ValueError, TypeError):
+        return None
+    return year if 1900 <= year <= 2100 else None
+
+
+def build_owned_exclusion(albums: List[Dict[str, Any]]) -> Tuple[set, set]:
+    """Returns (owned name pairs, owned canonical keys). The snapshot is the user's
+    crate, so every album counts as known-to-the-user for prototype purposes."""
+    pairs = set()
+    for a in albums:
+        artist = _clean_name(a.get("artist_name") or a.get("album_artist_name"))
+        album = _clean_name(a.get("album_name"))
+        if artist and album:
+            pairs.add((artist, album))
+    keys = {_clean_name(a.get("key")) for a in albums if a.get("key")}
+    keys.discard("")
+    return pairs, keys
+
+
+# ---------------------------------------------------------------------------
+# LLM stages: compiler (reused from APP-19) + recall (new APP-19B prompt)
+# ---------------------------------------------------------------------------
+
+def run_compiler(provider: str, query: str) -> Dict[str, Any]:
+    """Runs the existing APP-19 Vibe Compiler via services.vibe_llm adapters."""
+    from services.vibe_llm import _PROVIDER_CALLERS, _COMPILER_SYSTEM_PROMPT, validate_compiler_intent
+    user_prompt = f"Vibe request: {query}\nLibrary scope: discovery\nTime horizon: all_time"
+    intent = validate_compiler_intent(_PROVIDER_CALLERS[provider]("compiler", _COMPILER_SYSTEM_PROMPT, user_prompt))
+    print(f"   [Compiler intent: {json.dumps(intent, ensure_ascii=False)}]")
+    return intent
+
+
+def _call_llm_recall(provider: str, system_prompt: str, user_prompt: str) -> Dict[str, Any]:
+    """Recall LLM adapter mirroring vibe_llm's provider calls, with the discovery
+    budget (max_tokens 900). Kept local so the app service stays untouched."""
+    import requests
+    from services.vibe_llm import (
+        VibeLLMError, _extract_json, _llm_timeout,
+        MISTRAL_API_URL, GEMINI_API_URL,
+        DEFAULT_MISTRAL_COMPILER_MODEL, DEFAULT_GEMINI_MODEL,
+    )
+    timeout = _llm_timeout()
+    if provider == "mistral":
+        api_key = os.environ.get("MISTRAL_API_KEY", "").strip()
+        if not api_key:
+            raise VibeLLMError("MISTRAL_API_KEY not configured")
+        model = os.environ.get("MISTRAL_COMPILER_MODEL", DEFAULT_MISTRAL_COMPILER_MODEL)
+        res = requests.post(
+            MISTRAL_API_URL,
+            headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
+            json={
+                "model": model,
+                "messages": [
+                    {"role": "system", "content": system_prompt},
+                    {"role": "user", "content": user_prompt},
+                ],
+                "temperature": 0.2,
+                "max_tokens": 900,
+                "response_format": {"type": "json_object"},
+            },
+            timeout=timeout,
+        )
+        if res.status_code != 200:
+            raise VibeLLMError(f"Mistral HTTP {res.status_code}: {str(res.text)[:300]}")
+        content = res.json()["choices"][0]["message"]["content"]
+    else:
+        api_key = os.environ.get("GEMINI_API_KEY", os.environ.get("GOOGLE_API_KEY", "")).strip()
+        if not api_key:
+            raise VibeLLMError("GEMINI_API_KEY not configured")
+        model = os.environ.get("GEMINI_MODEL", DEFAULT_GEMINI_MODEL)
+        res = requests.post(
+            GEMINI_API_URL.format(model=model),
+            headers={"x-goog-api-key": api_key, "Content-Type": "application/json"},
+            json={
+                "systemInstruction": {"parts": [{"text": system_prompt}]},
+                "contents": [{"parts": [{"text": user_prompt}]}],
+                "generationConfig": {
+                    "responseMimeType": "application/json",
+                    "temperature": 0.2,
+                    "maxOutputTokens": 900,
+                },
+            },
+            timeout=timeout,
+        )
+        if res.status_code != 200:
+            raise VibeLLMError(f"Gemini HTTP {res.status_code}: {str(res.text)[:300]}")
+        parts = res.json()["candidates"][0]["content"]["parts"]
+        content = "".join(
+            str(p.get("text") or "") for p in parts if isinstance(p, dict) and not p.get("thought")
+        ).strip()
+        if not content:
+            raise VibeLLMError("Gemini returned no text content")
+    return _extract_json(content)
+
+
+def validate_suggestions(data: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """Validates and clamps the recall JSON: artist+album required, year optional,
+    reason capped. Malformed entries are dropped, never fatal."""
+    suggestions = data.get("suggestions")
+    if not isinstance(suggestions, list):
+        raise ValueError("recall field 'suggestions' must be an array")
+    out = []
+    for item in suggestions[:MAX_SUGGESTIONS]:
+        if not isinstance(item, dict):
+            continue
+        artist = str(item.get("artist") or "").strip()
+        album = str(item.get("album") or "").strip()
+        if not artist or not album:
+            continue
+        out.append({
+            "artist": artist,
+            "album": album,
+            "year": _parse_year(item.get("year")),
+            "reason": str(item.get("reason") or "").strip()[:REASON_CHARS],
+        })
+    return out
+
+
+def run_recall(provider: str, query: str, intent: Dict[str, Any],
+               fingerprint: Dict[str, Any], owned_pairs: set) -> List[Dict[str, Any]]:
+    """Stage 2: LLM world-knowledge recall grounded by fingerprint + owned sample."""
+    owned_sample = sorted(f"{a} :: {b}" for a, b in list(owned_pairs)[:40])
+    user_prompt = (
+        f"Vibe request: {query}\n"
+        f"Compiled intent: {json.dumps(intent, ensure_ascii=False)}\n"
+        f"Listener taste fingerprint: {json.dumps(fingerprint, ensure_ascii=False)}\n"
+        f"Albums the listener already owns (do NOT suggest these): {json.dumps(owned_sample, ensure_ascii=False)}"
+    )
+    data = _call_llm_recall(provider, _DISCOVERY_SYSTEM_PROMPT, user_prompt)
+    return validate_suggestions(data)
+
+
+# ---------------------------------------------------------------------------
+# Stage 3: Spotify resolution (deterministic grounding, anti-hallucination)
+# ---------------------------------------------------------------------------
+
+def build_spotify_client():
+    """Client-credentials spotipy client for album search grounding."""
+    try:
+        import spotipy
+        from spotipy.oauth2 import SpotifyClientCredentials
+    except ImportError as e:
+        raise RuntimeError(f"spotipy unavailable: {e}")
+    client = SpotifyClientCredentials()
+    return spotipy.Spotify(client_credentials_manager=client, requests_timeout=10)
+
+
+def resolve_suggestions(suggestions: List[Dict[str, Any]], sp,
+                        owned_pairs: set, owned_keys: set,
+                        include_owned: bool = False) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+    """Resolves each suggestion to a real Spotify album. Artist equality is required,
+    album-name similarity >= MATCH_THRESHOLD, year within +/-2 when both known.
+    Non-qualifying suggestions are discarded with an explicit reason."""
+    resolved: List[Dict[str, Any]] = []
+    discarded: List[Dict[str, Any]] = []
+    seen_ids = set()
+    for s in suggestions:
+        if not isinstance(s, dict) or not s.get("artist") or not s.get("album"):
+            continue
+        q = f"album:{s['album']} artist:{s['artist']}"
+        try:
+            hits = (sp.search(q=q, type="album", limit=3).get("albums") or {}).get("items") or []
+        except Exception as e:
+            discarded.append(dict(s, status=f"search_error ({type(e).__name__})"))
+            continue
+        if not hits:
+            discarded.append(dict(s, status="no_search_results"))
+            continue
+
+        want_artist = _punct_free(_strip_noise(_clean_name(s["artist"])))
+        want_album = _punct_free(_strip_noise(_clean_name(s["album"])))
+        best = None
+        for hit in hits:
+            hit_artists = {_punct_free(_strip_noise(_clean_name(ar.get("name")))) for ar in hit.get("artists") or []}
+            if want_artist not in hit_artists:
+                continue
+            hit_name = _punct_free(_strip_noise(_clean_name(hit.get("name"))))
+            sim = difflib.SequenceMatcher(None, want_album, hit_name).ratio()
+            hit_year = _parse_year(hit.get("release_date"))
+            if sim < MATCH_THRESHOLD:
+                continue
+            if s["year"] and hit_year and abs(s["year"] - hit_year) > YEAR_TOLERANCE:
+                continue
+            if best is None or sim > best[0]:
+                best = (sim, hit)
+        if best is None:
+            discarded.append(dict(s, status="no_qualifying_match"))
+            continue
+
+        sim, hit = best
+        album_id = str(hit.get("id") or "").strip()
+        if not album_id:
+            discarded.append(dict(s, status="missing_spotify_id"))
+            continue
+        if album_id in seen_ids:
+            discarded.append(dict(s, status="duplicate"))
+            continue
+        hit_year = _parse_year(hit.get("release_date"))
+        hit_pair = (_clean_name(hit.get("artists", [{}])[0].get("name") if hit.get("artists") else ""),
+                    _clean_name(hit.get("name")))
+        owned_by_key = _clean_name(f"{hit_pair[0]}::{hit_pair[1]}") in owned_keys
+        if not include_owned and (hit_pair in owned_pairs or owned_by_key):
+            discarded.append(dict(s, status="owned"))
+            continue
+
+        seen_ids.add(album_id)
+        images = hit.get("images") or []
+        resolved.append({
+            "album_id": album_id,
+            "album_name": hit.get("name", ""),
+            "artist_name": (hit.get("artists") or [{}])[0].get("name", ""),
+            "release_year": hit_year,
+            "album_image_url": images[0].get("url", "") if images else "",
+            "album_url": f"https://open.spotify.com/album/{album_id}",
+            "llm_reason": s["reason"],
+            "suggested": f"{s['artist']} - {s['album']} ({s['year'] or '?'})",
+            "match_similarity": round(sim, 3),
+            "is_discovery": True,
+        })
+        if len(resolved) >= MAX_RESOLVED:
+            break
+    return resolved, discarded
+
+
+# ---------------------------------------------------------------------------
+# Reporting
+# ---------------------------------------------------------------------------
+
+def display_results(query: str, provider: str, suggestions: List[Dict[str, Any]],
+                    resolved: List[Dict[str, Any]], discarded: List[Dict[str, Any]],
+                    timings: Dict[str, float]):
+    suggested_count = len(suggestions)
+    resolved_count = len(resolved)
+    yield_ratio = round(resolved_count / suggested_count, 2) if suggested_count else 0.0
+    print(f"\n{'='*118}")
+    print(f"🔎 DISCOVERY: \"{query}\"  [{provider}]  "
+          f"suggested={suggested_count} resolved={resolved_count} yield={yield_ratio:.2f}  "
+          f"compile={timings.get('compile_ms', 0):.0f}ms recall={timings.get('recall_ms', 0):.0f}ms "
+          f"resolve={timings.get('resolve_ms', 0):.0f}ms")
+    print(f"{'='*118}")
+    print(f"{'#':<4} {'Sim':<6} {'Year':<5} {'Artist - Album (resolved)':<44} {'Why (LLM)'}")
+    print("─" * 118)
+    for i, r in enumerate(resolved, 1):
+        artist_album = f"{r['artist_name']} - {r['album_name']}"
+        if len(artist_album) > 42:
+            artist_album = artist_album[:40] + ".."
+        print(f"{i:<4} {r['match_similarity']:<6.2f} {str(r.get('release_year') or '—')[:4]:<5} "
+              f"{artist_album:<44} {r['llm_reason']}")
+    if discarded:
+        print(f"\n   Discarded suggestions ({len(discarded)}):")
+        for d in discarded:
+            print(f"   ✗ {d['artist']} - {d['album']} ({d.get('year') or '?'}) — {d['status']}")
+    print("─" * 118)
+
+
+def build_payload(query: str, provider: str, suggestions: List[Dict[str, Any]],
+                  resolved: List[Dict[str, Any]], discarded: List[Dict[str, Any]],
+                  timings: Dict[str, float]) -> Dict[str, Any]:
+    suggested_count = len(suggestions)
+    resolved_count = len(resolved)
+    return {
+        "query": query,
+        "engine": f"{provider}:discovery",
+        "discovery": True,
+        "suggested_count": suggested_count,
+        "resolved_count": resolved_count,
+        "yield": round(resolved_count / suggested_count, 2) if suggested_count else 0.0,
+        "results": resolved,
+        "discarded": discarded,
+        "timings_ms": {k: round(v, 0) for k, v in timings.items()},
+    }
+
+
+def evaluate_query(query: str, provider: str, albums: List[Dict[str, Any]],
+                   fingerprint: Dict[str, Any], owned_pairs: set, owned_keys: set,
+                   sp, include_owned: bool, do_resolve: bool, json_path: Optional[str]):
+    print(f"\n🪙 QUERY: \"{query}\"")
+    timings: Dict[str, float] = {}
+
+    started = time.perf_counter()
+    intent = run_compiler(provider, query)
+    timings["compile_ms"] = (time.perf_counter() - started) * 1000
+
+    started = time.perf_counter()
+    suggestions = run_recall(provider, query, intent, fingerprint, owned_pairs)
+    timings["recall_ms"] = (time.perf_counter() - started) * 1000
+    print(f"   [Recall: {len(suggestions)} suggestions in {timings['recall_ms']:.0f}ms]")
+
+    resolved, discarded = [], []
+    if do_resolve:
+        started = time.perf_counter()
+        resolved, discarded = resolve_suggestions(suggestions, sp, owned_pairs, owned_keys,
+                                                  include_owned=include_owned)
+        timings["resolve_ms"] = (time.perf_counter() - started) * 1000
+    else:
+        discarded = [dict(s, status="resolve_skipped") for s in suggestions]
+        resolved = []
+
+    display_results(query, provider, suggestions, resolved, discarded, timings)
+    payload = build_payload(query, provider, suggestions, resolved, discarded, timings)
+    if json_path:
+        with open(json_path, "a", encoding="utf-8") as f:
+            f.write(json.dumps(payload, ensure_ascii=False) + "\n")
+    return payload
+
+
+def run_suite(queries: List[Tuple[str, str]], **kwargs):
+    for label, q in queries:
+        print(f"\n>>> [{label}]")
+        evaluate_query(q, **kwargs)
+
+
+def interactive_loop(**kwargs):
+    print("\n" + "=" * 90)
+    print("🎧 SpinSleeve Vibe Discovery Studio (APP-19B prototype)")
+    print("   Ask what to hunt for OUTSIDE the crate. ('q' or Ctrl+C to exit)")
+    print("=" * 90)
+    while True:
+        try:
+            print("\n" + "─" * 90)
+            user_input = input("Beyond-the-crate vibe > ").strip()
+            if not user_input:
+                continue
+            if user_input.lower() in ("q", "quit", "exit"):
+                print("\n[✓] Exiting discovery studio. Goodbye!")
+                break
+            evaluate_query(user_input, **kwargs)
+        except (KeyboardInterrupt, EOFError):
+            print("\n\n[✓] Session terminated. Goodbye!")
+            break
+
+
+def main():
+    parser = argparse.ArgumentParser(description="APP-19B Vibe Discovery prototype harness")
+    parser.add_argument("--query", "-q", help="Single query instead of the discovery suite")
+    parser.add_argument("--provider", "-p", default="auto", help="auto|mistral|gemini")
+    parser.add_argument("--no-resolve", action="store_true", help="Skip Spotify grounding; recall only")
+    parser.add_argument("--include-owned", action="store_true", help="Do not exclude owned albums")
+    parser.add_argument("--json", dest="json_path", help="Append JSONL payloads to this file")
+    args = parser.parse_args()
+
+    print("[*] Initializing SpinSleeve Vibe Discovery prototype...")
+    albums = load_catalog(offline=True)
+    fingerprint = build_taste_fingerprint(albums)
+    owned_pairs, owned_keys = build_owned_exclusion(albums)
+    print(f"   [Fingerprint: artists={len(fingerprint['top_artists'])} "
+          f"genres={len(fingerprint['top_genres'])} decades={len(fingerprint['decade_histogram'])} | "
+          f"owned pairs={len(owned_pairs)}]")
+
+    from services.vibe_llm import resolve_provider_mode
+    provider, _ = resolve_provider_mode(args.provider, None)
+    if provider is None:
+        print("[!] Provider resolved to heuristic; discovery recall needs mistral or gemini (API key env).")
+        sys.exit(1)
+    print(f"   [Provider: {provider} | resolve={'on' if not args.no_resolve else 'off'} "
+          f"| threshold={MATCH_THRESHOLD} | max_suggestions={MAX_SUGGESTIONS} | max_resolved={MAX_RESOLVED}]")
+
+    sp = None
+    if not args.no_resolve:
+        try:
+            sp = build_spotify_client()
+            print("   [✓] Spotify client-credentials client ready")
+        except Exception as e:
+            print(f"[!] Spotify grounding unavailable ({e}); falling back to --no-resolve.")
+            args.no_resolve = True
+
+    kwargs = dict(
+        provider=provider, albums=albums, fingerprint=fingerprint,
+        owned_pairs=owned_pairs, owned_keys=owned_keys, sp=sp,
+        include_owned=args.include_owned, do_resolve=not args.no_resolve,
+        json_path=args.json_path,
+    )
+
+    if args.query:
+        evaluate_query(args.query, **kwargs)
+    else:
+        run_suite([(f"Discovery {i+1}", q) for i, q in enumerate(DISCOVERY_QUERIES)], **kwargs)
+        interactive_loop(**kwargs)
+
+
+if __name__ == "__main__":
+    main()
