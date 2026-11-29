@@ -29,6 +29,9 @@ Usage:
   # Keep owned albums instead of excluding them (debug the exclusion stage):
   .venv/bin/python3 scripts/eval_vibe_discovery.py --query "blue note hard bop" --include-owned
 
+  # Skip the in-crate APP-19 baseline dig (discovery only):
+  .venv/bin/python3 scripts/eval_vibe_discovery.py --query "..." --no-dig
+
   # Persist the raw payload for cross-run comparisons:
   .venbin/python3 scripts/eval_vibe_discovery.py --query "..." --json out.json
 
@@ -437,12 +440,82 @@ def display_results(query: str, provider: str, suggestions: List[Dict[str, Any]]
     print("─" * 118)
 
 
+# ---------------------------------------------------------------------------
+# Stage 0 (baseline): the in-crate APP-19 dig, for side-by-side comparison
+# ---------------------------------------------------------------------------
+
+def patch_catalog_fetchers() -> None:
+    """Patches services.catalog fetchers with the local snapshot (same pattern as
+    eval_vibe_llm.py) so the in-crate dig reads the same crate as discovery —
+    no BigQuery at prototype time."""
+    with open(CATALOG_CACHE_FILE, "r", encoding="utf-8") as f:
+        albums = json.load(f)
+    albums = [dict(a, album_id=a.get("album_id") or a.get("key") or "") for a in albums]
+
+    from services import catalog
+    catalog.fetch_user_album_data = lambda user_id, force_refresh=False: {
+        "albums": albums, "top_genres": [], "kpis": {}
+    }
+    catalog.fetch_unowned_album_data = lambda user_id, horizon="all": []
+
+
+def run_dig(user_id: str, query: str, provider: str, dig_top_k: int) -> Optional[Dict[str, Any]]:
+    """Runs the real APP-19 in-crate vibe search (compiler mode) as the baseline."""
+    try:
+        from services.vibe_llm import llm_vibe_search
+        from services.vibe_search import warmup_vibe_engine
+        warmup_vibe_engine()
+        started = time.perf_counter()
+        payload = llm_vibe_search(
+            user_id, query, scope="saved", horizon="all_time",
+            provider=provider, mode="compiler", top_k=dig_top_k,
+        )
+        payload["dig_latency_ms"] = round((time.perf_counter() - started) * 1000, 0)
+        return payload
+    except Exception as e:
+        print(f"   [!] In-crate dig unavailable ({type(e).__name__}: {e}); showing discovery only")
+        return None
+
+
+def display_dig_results(query: str, payload: Dict[str, Any]):
+    """Renders the in-crate dig baseline next to the discovery table."""
+    engine = payload.get("engine", "heuristic")
+    latency = payload.get("dig_latency_ms", 0)
+    fallback = bool(payload.get("fallback"))
+    print(f"\n💿 IN-CRATE DIG (APP-19 baseline): \"{query}\"  [{engine}]  "
+          f"{len(payload.get('results', []))} results in {latency:.0f}ms"
+          f"{', FALLBACK' if fallback else ''}")
+    print(f"{'#':<4} {'Year':<5} {'Genre':<20} {'Plays':<7} {'Artist - Album (in crate, linked)'}")
+    print("─" * 118)
+    for i, r in enumerate(payload.get("results", []), 1):
+        artist = r.get("album_artist_name", r.get("artist_name", "?"))
+        artist_album = f"{artist} - {r.get('album_name', '?')}"
+        if len(artist_album) > 60:
+            artist_album = artist_album[:58] + ".."
+        album_url = safe_url(r)
+        album_cell = _osc_link(album_url, artist_album) if album_url else artist_album
+        year = str(r.get("release_year") or r.get("year") or "—")[:4]
+        genre = str(r.get("macro_genre") or "—")[:19]
+        plays = r.get("album_plays", r.get("total_plays", r.get("normalized_play_score", 0)))
+        try:
+            plays_str = f"{float(plays):.0f}"
+        except (TypeError, ValueError):
+            plays_str = "0"
+        print(f"{i:<4} {year:<5} {genre:<20} {plays_str:<7} {album_cell}")
+    print("─" * 118)
+
+
+def safe_url(row: Dict[str, Any]) -> str:
+    url = str(row.get("album_url") or "")
+    return url if url.startswith("http") else ""
+
+
 def build_payload(query: str, provider: str, suggestions: List[Dict[str, Any]],
                   resolved: List[Dict[str, Any]], discarded: List[Dict[str, Any]],
-                  timings: Dict[str, float]) -> Dict[str, Any]:
+                  timings: Dict[str, float], dig_payload: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     suggested_count = len(suggestions)
     resolved_count = len(resolved)
-    return {
+    payload = {
         "query": query,
         "engine": f"{provider}:discovery",
         "discovery": True,
@@ -453,11 +526,31 @@ def build_payload(query: str, provider: str, suggestions: List[Dict[str, Any]],
         "discarded": discarded,
         "timings_ms": {k: round(v, 0) for k, v in timings.items()},
     }
+    if dig_payload is not None:
+        payload["dig"] = {
+            "engine": dig_payload.get("engine"),
+            "fallback": dig_payload.get("fallback", False),
+            "results_count": dig_payload.get("results_count", 0),
+            "latency_ms": dig_payload.get("dig_latency_ms"),
+            "top": [
+                {
+                    "album_id": r.get("album_id"),
+                    "artist": r.get("album_artist_name", r.get("artist_name")),
+                    "album": r.get("album_name"),
+                    "year": r.get("release_year", r.get("year")),
+                    "macro_genre": r.get("macro_genre"),
+                    "album_url": safe_url(r),
+                }
+                for r in dig_payload.get("results", [])
+            ],
+        }
+    return payload
 
 
 def evaluate_query(query: str, provider: str, albums: List[Dict[str, Any]],
                    fingerprint: Dict[str, Any], owned_pairs: set, owned_keys: set,
-                   sp, include_owned: bool, do_resolve: bool, json_path: Optional[str]):
+                   sp, include_owned: bool, do_resolve: bool, json_path: Optional[str],
+                   user_id: str = "sergebou", with_dig: bool = True, dig_top_k: int = 8):
     print(f"\n🪙 QUERY: \"{query}\"")
     timings: Dict[str, float] = {}
 
@@ -488,7 +581,18 @@ def evaluate_query(query: str, provider: str, albums: List[Dict[str, Any]],
         resolved = []
 
     display_results(query, provider, suggestions, resolved, discarded, timings)
-    payload = build_payload(query, provider, suggestions, resolved, discarded, timings)
+
+    dig_payload = None
+    if with_dig:
+        dig_payload = run_dig(user_id, query, provider, dig_top_k)
+        if dig_payload:
+            display_dig_results(query, dig_payload)
+            print(f"\n   ➕ Enrichment: {len(resolved)} albums beyond the crate "
+                  f"on top of {dig_payload.get('results_count', 0)} in-crate matches "
+                  f"(discovered albums are guaranteed NOT in the crate)")
+
+    payload = build_payload(query, provider, suggestions, resolved, discarded, timings,
+                            dig_payload=dig_payload)
     if json_path:
         with open(json_path, "a", encoding="utf-8") as f:
             f.write(json.dumps(payload, ensure_ascii=False) + "\n")
@@ -528,6 +632,9 @@ def main():
     parser.add_argument("--no-resolve", action="store_true", help="Skip Spotify grounding; recall only")
     parser.add_argument("--include-owned", action="store_true", help="Do not exclude owned albums")
     parser.add_argument("--json", dest="json_path", help="Append JSONL payloads to this file")
+    parser.add_argument("--user", "-u", default="sergebou", help="User id for the in-crate dig baseline")
+    parser.add_argument("--no-dig", action="store_true", help="Skip the in-crate APP-19 baseline dig")
+    parser.add_argument("--dig-top-k", type=int, default=8, help="Results to show from the in-crate dig")
     args = parser.parse_args()
 
     print("[*] Initializing SpinSleeve Vibe Discovery prototype...")
@@ -555,11 +662,20 @@ def main():
             print(f"[!] Spotify grounding unavailable ({e}); falling back to --no-resolve.")
             args.no_resolve = True
 
+    if not args.no_dig:
+        try:
+            patch_catalog_fetchers()
+            print("   [✓] In-crate dig baseline enabled (catalog patched to local snapshot)")
+        except Exception as e:
+            print(f"[!] Dig baseline unavailable ({e}); continuing with discovery only")
+            args.no_dig = True
+
     kwargs = dict(
         provider=provider, albums=albums, fingerprint=fingerprint,
         owned_pairs=owned_pairs, owned_keys=owned_keys, sp=sp,
         include_owned=args.include_owned, do_resolve=not args.no_resolve,
         json_path=args.json_path,
+        user_id=args.user, with_dig=not args.no_dig, dig_top_k=args.dig_top_k,
     )
 
     if args.query:
