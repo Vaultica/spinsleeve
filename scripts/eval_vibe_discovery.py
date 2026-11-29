@@ -32,6 +32,10 @@ Usage:
   # Skip the in-crate APP-19 baseline dig (discovery only):
   .venv/bin/python3 scripts/eval_vibe_discovery.py --query "..." --no-dig
 
+  # Suites: vibe (default), targeted (exact-hit scoring), or both:
+  .venv/bin/python3 scripts/eval_vibe_discovery.py --suite targeted
+  .venv/bin/python3 scripts/eval_vibe_discovery.py --suite both
+
   # Persist the raw payload for cross-run comparisons:
   .venbin/python3 scripts/eval_vibe_discovery.py --query "..." --json out.json
 
@@ -75,6 +79,17 @@ DISCOVERY_QUERIES = [
     "hypnotic desert blues from Mali",
     "forgotten synth prog with tape textures",
     "sunny West Coast yacht rock deep cuts",
+]
+
+# Targeted lookups scored by EXACT-HIT (any expected substring in the suggested or
+# resolved album names). Empty expectations are judged manually.
+TARGETED_QUERIES = [
+    ("talk talk album with butterflies on the cover", ["colour of spring"]),
+    ("roxy music album where the band poses with a car", ["for your pleasure"]),
+    ("pink floyd album with the prism on the cover", ["dark side of the moon"]),
+    ("the smiths album with the butcher holding a slab of meat", ["meat is murder"]),
+    ("blue note record with a blue frame cover, 50s hard bop", []),
+    ("that 90s album with the crying children photo", []),
 ]
 
 _DISCOVERY_SYSTEM_PROMPT = (
@@ -645,16 +660,20 @@ def safe_url(row: Dict[str, Any]) -> str:
 
 def build_payload(query: str, provider: str, suggestions: List[Dict[str, Any]],
                   resolved: List[Dict[str, Any]], discarded: List[Dict[str, Any]],
-                  timings: Dict[str, float], dig_payload: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+                  timings: Dict[str, float], dig_payload: Optional[Dict[str, Any]] = None,
+                  intent: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     suggested_count = len(suggestions)
     resolved_count = len(resolved)
     payload = {
         "query": query,
         "engine": f"{provider}:discovery",
         "discovery": True,
+        "mode": intent.get("mode", "vibe") if intent else "vibe",
+        "named_artists": intent.get("named_artists", []) if intent else [],
         "suggested_count": suggested_count,
         "resolved_count": resolved_count,
         "yield": round(resolved_count / suggested_count, 2) if suggested_count else 0.0,
+        "suggestions": suggestions,
         "results": resolved,
         "discarded": discarded,
         "timings_ms": {k: round(v, 0) for k, v in timings.items()},
@@ -727,7 +746,7 @@ def evaluate_query(query: str, provider: str, albums: List[Dict[str, Any]],
                   f"(discovered albums are guaranteed NOT in the crate)")
 
     payload = build_payload(query, provider, suggestions, resolved, discarded, timings,
-                            dig_payload=dig_payload)
+                            dig_payload=dig_payload, intent=intent)
     if json_path:
         with open(json_path, "a", encoding="utf-8") as f:
             f.write(json.dumps(payload, ensure_ascii=False) + "\n")
@@ -738,6 +757,43 @@ def run_suite(queries: List[Tuple[str, str]], **kwargs):
     for label, q in queries:
         print(f"\n>>> [{label}]")
         evaluate_query(q, **kwargs)
+
+
+def _suggested_names(payload: Dict[str, Any]) -> List[str]:
+    """All album names the LLM proposed, raw or resolved, lowercased."""
+    names = [str(s.get("album") or "").lower() for s in payload.get("suggestions", [])]
+    names += [str(r.get("album_name") or "").lower() for r in payload.get("results", [])]
+    return [n for n in names if n]
+
+
+def run_targeted_suite(queries: List[Tuple[str, List[str]]], **kwargs):
+    """Runs targeted lookups and scores them by exact-hit, not vibe fit."""
+    rows = []
+    for i, (q, expect) in enumerate(queries, 1):
+        print(f"\n>>> [Targeted {i}]")
+        payload = evaluate_query(q, **kwargs)
+        rows.append((q, expect, payload))
+
+    print("\n" + "=" * 118)
+    print("🎯 TARGETED-QUERY SCORING (exact-hit standard — different metric than vibe discovery yield)")
+    print("=" * 118)
+    print(f"{'Query':<52} {'Mode':<9} {'Hit':<4} {'Yield':<6} {'Expectation'}")
+    print("─" * 118)
+    for q, expect, p in rows:
+        if p is None:
+            print(f"{q[:50]:<52} {'—':<9} {'ERR':<4} {'—':<6} recall failed")
+            continue
+        names = _suggested_names(p)
+        matched = [e for e in expect if any(e in n for n in names)]
+        hit = ("✓" if matched else "✗") if expect else "?"
+        note = ", ".join(matched) if matched else ("; ".join(expect) if expect else "manual judgment")
+        print(f"{q[:50]:<52} {p.get('mode', '?'):<9} {hit:<4} {p.get('yield', 0):<6.2f} {note}")
+    scored = [(q, e, p) for q, e, p in rows if p is not None and e]
+    if scored:
+        hits = sum(1 for _, e, p in scored
+                   if any(x in n for x in e for n in _suggested_names(p)))
+        print(f"\n   Exact-hit rate: {hits}/{len(scored)} queries with known expectations")
+    print("─" * 118)
 
 
 def interactive_loop(**kwargs):
@@ -772,6 +828,8 @@ def main():
     parser.add_argument("--dig-top-k", type=int, default=8, help="Results to show from the in-crate dig")
     parser.add_argument("--samples", type=int, default=1,
                         help="Independent recall passes unioned for higher suggestion coverage")
+    parser.add_argument("--suite", default="both", choices=["vibe", "targeted", "both"],
+                        help="Which built-in suite to run in non-interactive single-query mode")
     args = parser.parse_args()
 
     print("[*] Initializing SpinSleeve Vibe Discovery prototype...")
@@ -819,7 +877,10 @@ def main():
     if args.query:
         evaluate_query(args.query, **kwargs)
     else:
-        run_suite([(f"Discovery {i+1}", q) for i, q in enumerate(DISCOVERY_QUERIES)], **kwargs)
+        if args.suite in ("vibe", "both"):
+            run_suite([(f"Vibe {i+1}", q) for i, q in enumerate(DISCOVERY_QUERIES)], **kwargs)
+        if args.suite in ("targeted", "both"):
+            run_targeted_suite(TARGETED_QUERIES, **kwargs)
         interactive_loop(**kwargs)
 
 
