@@ -6,6 +6,27 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ---
 
+## [v2.9.2] — 2026-11-29
+### 🔧 APP-19 Vibe Engine Warm-Up Hardening & LLM Provider Secrets Runbook (PRs #14, #15)
+* **What:**
+  - **Thread-Safe Boot Warm-Up (`src/report_v2/app.py`, `src/report_v2/services/vibe_search.py`):**
+    - Hardened the boot-time vibe engine warm-up daemon thread (`app.py` → `warmup_vibe_engine()`) that shipped with APP-19 but was silently racy.
+    - `_get_transformer_model()` now uses double-checked locking so the warm-up thread and an early vibe request share one model load instead of racing duplicate `SentenceTransformer` initializations (~1–2s each, previously paid inside the user's first dig).
+    - Lazy-init path retained as the safety net; no behavior change when warm-up succeeds early.
+  - **Observability & Diagnostics:**
+    - Warm-up failures now surface as `WARNING` (previously logged at `DEBUG`, invisible in production).
+    - Successful warm-ups log their duration (`Vibe engine fully warmed up in Xms`).
+  - **Infrastructure Documentation (PR #14, `INFRASTRUCTURE_RUNBOOK.md`):**
+    - Documented APP-19 LLM provider secrets (Mistral/Gemini API keys), secret mounting, and provider switching for `spotify-dashboard-beta`.
+  - **Testing (`tests/test_vibe_warmup.py`):**
+    - New suite: 8-thread concurrent init loads the model exactly once; failure sentinel cached without re-attempts; warm-up invokes `_load_data_assets` + warm-up encode; failures logged as warnings.
+* **Why:**
+  - The first "Dig" after instance spin-up took >5s despite the boot warm-up shipping with APP-19: the warm-up thread and the first search could concurrently initialize the model without a lock, and failures were invisible in production logs.
+* **How:**
+  - Implemented double-checked locking in `vibe_search.py`, elevated warm-up logging, added `tests/test_vibe_warmup.py`, and verified 173/173 unit tests passing on branch `vibe/vibe-warmup-hardening-9fdf55` (PR #15).
+
+---
+
 ## [v2.9.1] — 2026-11-28
 ### 🤖 APP-19 LLM Vibe Digger Upgrade with Pluggable Mistral & Gemini Providers (PR #13)
 * **What:**

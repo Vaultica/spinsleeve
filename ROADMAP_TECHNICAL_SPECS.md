@@ -734,6 +734,7 @@ All new features and architectural changes must strictly adhere to these verifie
        ```
      - Vector search execution latency: **~2.5 milliseconds** for 2,000 albums on CPU.
      - Zero BigQuery query costs incurred per search.
+     - **Boot warm-up hardening (`v2.9.2`):** the boot daemon warm-up (`app.py` → `warmup_vibe_engine()`) initializes the shared `SentenceTransformer` under double-checked locking, so the first post-deploy dig never pays a duplicate model load; warm-up outcomes log at `WARNING`/`INFO` with duration.
 
 * **Cost Model Breakdown:**
   * **One-Time Catalog Vectorization:** **$0.00** (computed locally or within Cloud Run Enrichment Job using CPU).
