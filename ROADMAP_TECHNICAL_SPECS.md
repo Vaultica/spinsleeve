@@ -25,6 +25,7 @@
    - [`APP-08`: Full-Length Virtual Turntable Player (Spotify Web Playback SDK)](#app-08-full-length-virtual-turntable-player-spotify-web-playback-sdk)
    - [`APP-11`: Collector’s Inscriptions: Personal Album Ratings & Archival Notes](#app-11-collectors-inscriptions-personal-album-ratings--archival-notes)
    - [`APP-17`: Unified Crate Workspace Architecture](#app-17-unified-crate-workspace-architecture)
+   - [`APP-20`: Deep Gatefold — Album Narrative & Critical Reception Enrichment](#app-20-deep-gatefold--album-narrative--critical-reception-enrichment)
 5. [Category: Tactical Polish & UX Streamlining (`POLISH`)](#5-category-tactical-polish--ux-streamlining-polish)
    - [`POLISH-02`: Library Explorer 30-Day Sort Initialization Fix](#polish-02-library-explorer-30-day-sort-initialization-fix)
    - [`POLISH-03`: Normalized Decimal Play Count & Contextual Badges](#polish-03-normalized-decimal-play-count--contextual-badges)
@@ -542,6 +543,20 @@ All new features and architectural changes must strictly adhere to these verifie
   - **Thin Route Handlers:** `src/report_v2/routes/crate.py` handles HTTP request parsing, session checks, and template/JSON rendering only; all data access and ranking logic reside in `src/report_v2/services/catalog.py`.
   - **Data Sanitization:** All BigQuery/Pandas outputs pass through `safe_str()`, `safe_int()`, and `safe_float()` to guarantee zero raw `NaN` or `NaT` values in JSON payloads.
   - **Cache Invalidation:** Saving an unowned album triggers explicit invalidation of affected Datastore cache keys (`UserCatalogCache`, `UserAnalyticsCache`).
+
+---
+
+### `APP-20`: Deep Gatefold — Album Narrative & Critical Reception Enrichment
+* **Status:** Spec only (not yet built). Full design lives in [`APP_20_NARRATIVE_ENRICHMENT_SPEC.md`](APP_20_NARRATIVE_ENRICHMENT_SPEC.md).
+* **Technical Objective:** Extend the `APP-16` two-tier enrichment architecture so the gatefold's "Album Narrative & Critical Reception" section gains depth and long-tail artist coverage: structured `background` / `sound_and_style` / `critical_reception` / `legacy` sections with per-publication quotes, scores, and source attribution.
+* **Source Strategy (ToS-compliant):**
+  - **Tier A (free APIs):** Wikipedia *full-article* section extraction (upgrade from REST intro summary), Wikidata review scores + external IDs, Last.fm (`album.getInfo`), TheAudioDB editorial descriptions, CritiqueBrainz CC-licensed reviews keyed by existing MusicBrainz release-group IDs.
+  - **Tier B (long tail):** Budgeted LLM-oriented web-search retrieval (Exa/Tavily/Brave, ≤3 pages/album, one-time cached in BigQuery) only for albums with no review prose after Tier A, ordered by listener weight.
+  - **Tier C (prohibited):** No scraping of Metacritic, RateYourMusic, Album of the Year, or AllMusic (ToS prohibit; Cloudflare-protected). TiVo/Xperi editorial licensing deferred.
+* **Architecture Additions:**
+  - New append-only raw tables (`enrichment_raw_wikidata`, `enrichment_raw_lastfm`, `enrichment_raw_theaudiodb`, `enrichment_raw_critiquebrainz`, `enrichment_raw_web_reviews`) in the `APP-16` raw shape; `enrichment_raw_wikipedia` gains additive full-section columns.
+  - New golden serving table `album_narrative` (clustered by `canonical_album_key`) written by a batch-only LLM synthesis job (`src/pipeline_v2/narrative.py`) with strict JSON contract, source-URL validation of every review entry, ≤25-word quote cap for non-CC sources, and `narrative_quality_score`.
+  - No LLM calls or external fetches on user read paths; per-source rate limiting/backoff; daily budgets via flags; feature-suffixed tables until sign-off.
 
 ---
 
