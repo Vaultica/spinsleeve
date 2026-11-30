@@ -335,6 +335,9 @@
                         <input type="checkbox" id="vibeRerankToggle" class="accent-emerald-500 h-3.5 w-3.5 cursor-pointer">
                         <span class="text-gray-400 text-[10px] font-semibold">⚡ Deep Rerank</span>
                     </label>
+                    <button type="button" onclick="executeVibeDiscovery()" id="vibeDiscoveryBtn" class="flex items-center gap-1 px-3 py-1 rounded-full bg-indigo-500/20 hover:bg-indigo-500/30 text-indigo-300 border border-indigo-500/40 transition text-[11px] font-bold shadow-sm" title="Hunt for real Spotify albums beyond your current crate matching this vibe">
+                        <span>🔭 Dig Beyond the Crate</span>
+                    </button>
                 </div>
 
                 <!-- Active Intent Banner -->
@@ -342,6 +345,19 @@
                     <div class="flex items-center gap-2 flex-wrap text-emerald-300" id="vibeIntentBadges"></div>
                     <button type="button" onclick="clearVibeSearch()" class="text-[11px] text-gray-400 hover:text-white underline ml-2 shrink-0">Reset to Full Crate</button>
                 </div>
+            </div>
+
+            <!-- Discovery Results Section (APP-19B) -->
+            <div id="discoverySection" class="hidden mb-10">
+                <div class="flex items-center justify-between mb-4">
+                    <div>
+                        <h3 class="text-sm font-black text-white flex items-center gap-2">
+                            <span>🔭 Beyond the Crate (Discovery)</span>
+                        </h3>
+                        <p id="discoverySubtext" class="text-xs text-gray-400 mt-0.5">Real Spotify albums discovered from LLM world knowledge and catalog grounding</p>
+                    </div>
+                </div>
+                <div id="discoveryContainer" class="grid grid-cols-1 md:grid-cols-3 gap-5"></div>
             </div>
 
             <!-- Spotlight Section (Top 3 Curated Picks) -->
@@ -2047,7 +2063,82 @@
             if (clearBtn) clearBtn.classList.add("hidden");
             const banner = document.getElementById("vibeIntentBanner");
             if (banner) banner.classList.add("hidden");
+            const discSection = document.getElementById("discoverySection");
+            if (discSection) discSection.classList.add("hidden");
             runRecommender();
+        }
+
+        async function executeVibeDiscovery() {
+            const inputEl = document.getElementById("vibeSearchInput");
+            if (!inputEl) return;
+            const query = inputEl.value.trim();
+            if (!query) {
+                alert("Please enter a vibe description first!");
+                return;
+            }
+
+            const discBtn = document.getElementById("vibeDiscoveryBtn");
+            const discSection = document.getElementById("discoverySection");
+            const discContainer = document.getElementById("discoveryContainer");
+            const discSubtext = document.getElementById("discoverySubtext");
+
+            if (discBtn) discBtn.innerHTML = `<span>🔭 Hunting...</span>`;
+            if (discSection) discSection.classList.remove("hidden");
+            if (discContainer) discContainer.innerHTML = `<div class="col-span-3 py-10 text-center text-indigo-400 text-xs animate-pulse">🔍 Hunting beyond your crate for real Spotify albums matching "${query}"...</div>`;
+
+            try {
+                const res = await fetch(`/beta/api/crate/vibe-discovery?q=${encodeURIComponent(query)}&limit=12`);
+                const data = await res.json();
+
+                if (discBtn) discBtn.innerHTML = `<span>🔭 Dig Beyond the Crate</span>`;
+
+                if (data.results && data.results.length > 0) {
+                    if (discSubtext) discSubtext.innerText = `Found ${data.results.length} discovered albums (yield: ${(data.yield * 100).toFixed(0)}%)`;
+                    discContainer.innerHTML = data.results.map(r => `
+                        <div class="card-bg p-4 rounded-2xl border border-indigo-500/30 hover:border-indigo-500/60 transition shadow-lg flex flex-col justify-between">
+                            <div>
+                                <div class="flex items-start justify-between gap-2 mb-3">
+                                    <span class="text-[10px] font-mono font-bold px-2 py-0.5 rounded-full bg-indigo-500/20 text-indigo-300 border border-indigo-500/30">🔎 Discovery</span>
+                                    <span class="text-[10px] font-mono text-gray-400">${r.release_year || '—'}</span>
+                                </div>
+                                <div class="flex gap-3 items-center mb-3">
+                                    <img src="${r.album_image_url || '/static/images/default_cover.png'}" class="w-16 h-16 rounded-xl object-cover shadow border border-gray-800 shrink-0" alt="Cover">
+                                    <div class="min-w-0">
+                                        <h4 class="text-xs font-bold text-white truncate" title="${r.album_name}">${r.album_name}</h4>
+                                        <p class="text-[11px] text-gray-300 truncate" title="${r.artist_name}">${r.artist_name}</p>
+                                    </div>
+                                </div>
+                                <p class="text-[11px] text-indigo-200/90 italic bg-indigo-500/10 p-2.5 rounded-xl border border-indigo-500/20 mb-3" title="${r.llm_reason}">"${r.llm_reason}"</p>
+                            </div>
+                            <div class="flex items-center justify-between pt-2 border-t border-gray-800/80">
+                                <a href="${r.album_url}" target="_blank" class="text-[11px] text-indigo-400 hover:text-indigo-300 font-semibold underline">Open on Spotify →</a>
+                                <button onclick="saveDiscoveredAlbum('${r.album_id}', '${r.album_name.replace(/'/g, "\\'")}')" class="text-[10px] font-bold bg-emerald-500 hover:bg-emerald-400 text-black px-2.5 py-1 rounded-lg transition shadow">Save to Library</button>
+                            </div>
+                        </div>
+                    `).join('');
+                } else {
+                    discContainer.innerHTML = `<div class="col-span-3 py-10 text-center text-gray-400 text-xs">Couldn't ground enough real albums for this vibe — try a different phrasing.</div>`;
+                }
+            } catch (err) {
+                console.error("Discovery error:", err);
+                if (discBtn) discBtn.innerHTML = `<span>🔭 Dig Beyond the Crate</span>`;
+                if (discContainer) discContainer.innerHTML = `<div class="col-span-3 py-10 text-center text-rose-400 text-xs">Discovery search failed. Please try again.</div>`;
+            }
+        }
+
+        async function saveDiscoveredAlbum(albumId, albumName) {
+            try {
+                const res = await fetch(`/api/save-album/${albumId}`, { method: 'POST' });
+                const data = await res.json();
+                if (data.status === 'success') {
+                    alert(`Successfully saved '${albumName}' to your library!`);
+                } else {
+                    alert(`Failed to save album: ${data.message || 'unknown error'}`);
+                }
+            } catch (err) {
+                console.error("Save album error:", err);
+                alert("Failed to save album due to a network error.");
+            }
         }
 
         window.addEventListener("scroll", () => {

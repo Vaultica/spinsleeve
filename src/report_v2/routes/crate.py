@@ -210,6 +210,25 @@ def api_vibe_search():
     return jsonify(payload)
 
 
+@crate_bp.route("/api/crate/vibe-discovery")
+@crate_bp.route("/beta/api/crate/vibe-discovery")
+@login_required
+def api_vibe_discovery():
+    """Out-of-crate Vibe Discovery search ('Beyond the Crate' 🔭, APP-19B)."""
+    user_id = session.get("user_id")
+    query = request.args.get("q", "").strip()
+    if not query:
+        return jsonify({"query": "", "results_count": 0, "results": []})
+
+    limit = min(safe_int(request.args.get("limit", 12), 12), 20)
+    provider = request.args.get("provider", "auto")
+    rerank = safe_int(request.args.get("rerank", 0), 0)
+
+    from services.vibe_discovery import vibe_discovery_search
+    payload = vibe_discovery_search(user_id, query, provider=provider, rerank=rerank, limit=limit)
+    return jsonify(payload)
+
+
 @crate_bp.route("/")
 @crate_bp.route("/beta")
 @crate_bp.route("/beta/")
