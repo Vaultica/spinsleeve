@@ -129,7 +129,7 @@ def _async_warmup():
         from services.vibe_search import warmup_vibe_engine
         warmup_vibe_engine()
     except Exception as e:
-        logger.debug("Async vibe warmup notice: %s", e)
+        logger.warning("Async vibe warmup failed (first vibe search will lazy-init instead): %s", e)
 
 threading.Thread(target=_async_warmup, daemon=True).start()
 
