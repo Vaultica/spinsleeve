@@ -61,7 +61,7 @@ Automatically loaded by Gemini CLI at session start. Defines non-negotiable arch
 
 ## 4. Active State & Next Milestones
 
-* **Current Production Release:** `v2.9.2` (APP-19 vibe engine warm-up hardening — thread-safe model init + visible diagnostics, 173/173 unit tests passing).
+* **Current Production Release:** `v2.9.3` (Mix edition canonical key normalization PR #18, BigQuery enrichment type fix PR #19, Cloud Build Docker layer caching & pre-built base image spec PR #20, 174/174 unit tests passing).
 * **Next Planned Milestone:** `Phase 8` — Live Apple Developer Account Enrollment & Web API Token Exchange (`APP-02c`).
 
 ---
