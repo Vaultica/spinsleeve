@@ -6,6 +6,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ---
 
+## [v2.9.3] — 2026-12-02
+### 🐛 Mix Edition Canonical Key Normalization Bugfix (PR #18)
+* **What:**
+  - **Canonical Album Key Normalization (`src/pipeline_v2/apple_music.py`, `src/pipeline_v2/sync.py`, `src/report_v2/pipeline_v2/sync.py`, `src/report_v2/services/bigquery.py`):**
+    - Added `"mix"` to the edition blacklist and adjusted parenthetical, bracket, and hyphen regular expression patterns across ingestion pipelines and BigQuery database services.
+    - Ensures that standard and mix album editions (e.g., `"Late Night Tales: Barry Can't Swim (LNT Mix)"`) correctly normalize to the same canonical album key for accurate scrobble aggregation and deduplication.
+  - **Testing (`tests/test_canonical_dedup.py`):**
+    - Added unit test `test_compute_canonical_album_key_mix_editions` verifying correct normalization of mix edition album titles.
+* **Why:**
+  - Mix editions were previously treated as distinct albums from standard editions during scrobble ingestion and playback history aggregation, fragmenting play counts and crate history.
+* **How:**
+  - Updated edition blacklist and regex parsing patterns in pipeline and BQ services, added unit tests, and verified 174/174 unit tests passing.
+
+---
+
 ## [v2.9.2] — 2026-11-29
 ### 🔧 APP-19 Vibe Engine Warm-Up Hardening & LLM Provider Secrets Runbook (PRs #14, #15)
 * **What:**

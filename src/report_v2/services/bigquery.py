@@ -51,13 +51,13 @@ def rematerialize_user_albums_features(bq_client):
                 REGEXP_REPLACE(
                   REGEXP_REPLACE(
                     LOWER(TRIM(a.album_name)),
-                    r'\s*\((?:deluxe|remastered|anniversary|edition|version|reissue|expanded|collector|live|acoustic|mono|stereo|remix|archive collection|archive|super deluxe|remaster|ultimate edition)[^)]*\)',
+                    r'\s*\([^)]*?\b(?:deluxe|remastered|anniversary|edition|version|reissue|expanded|collector|live|acoustic|mono|stereo|remix|mix|archive collection|archive|super deluxe|remaster|ultimate edition)\b[^)]*\)',
                     ''
                   ),
-                  r'\s*\[(?:deluxe|remastered|anniversary|edition|version|reissue|expanded|collector|live|acoustic|mono|stereo|remix|archive collection|archive|super deluxe|remaster|ultimate edition)[^\]]*\]',
+                  r'\s*\[[^\]]*?\b(?:deluxe|remastered|anniversary|edition|version|reissue|expanded|collector|live|acoustic|mono|stereo|remix|mix|archive collection|archive|super deluxe|remaster|ultimate edition)\b[^\]]*\]',
                   ''
                 ),
-                r'\s*-\s*(?:deluxe|remastered|anniversary|edition|version|reissue|expanded|collector|live|acoustic|mono|stereo|remix|archive collection|archive|super deluxe|remaster).*$',
+                r'\s*-\s*(?:deluxe|remastered|anniversary|edition|version|reissue|expanded|collector|live|acoustic|mono|stereo|remix|mix|archive collection|archive|super deluxe|remaster).*$',
                 ''
               )
             )
