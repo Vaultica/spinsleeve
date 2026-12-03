@@ -6,18 +6,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ---
 
-## [v2.9.3] — 2026-12-02
-### 🐛 Mix Edition Canonical Key Normalization Bugfix (PR #18)
+## [v2.9.3] — 2026-12-03
+### 🐛 Mix Edition Canonical Key Normalization & Enrichment Pipeline BQ Type Mismatch Fix (PRs #18, #19)
 * **What:**
   - **Canonical Album Key Normalization (`src/pipeline_v2/apple_music.py`, `src/pipeline_v2/sync.py`, `src/report_v2/pipeline_v2/sync.py`, `src/report_v2/services/bigquery.py`):**
     - Added `"mix"` to the edition blacklist and adjusted parenthetical, bracket, and hyphen regular expression patterns across ingestion pipelines and BigQuery database services.
     - Ensures that standard and mix album editions (e.g., `"Late Night Tales: Barry Can't Swim (LNT Mix)"`) correctly normalize to the same canonical album key for accurate scrobble aggregation and deduplication.
+  - **Enrichment Pipeline BQ Type Mismatch Fix (`src/pipeline_v2/enrich.py`):**
+    - Explicitly cast fields (`release_date`, `release_year`, `discogs_rating`, `discogs_votes`, `enrichment_quality_score`) to appropriate types (`STRING` or `FLOAT64`) in the staging subquery of the `MERGE` statement, resolving BigQuery `COALESCE` type mismatch errors during background batch enrichment.
   - **Testing (`tests/test_canonical_dedup.py`):**
-    - Added unit test `test_compute_canonical_album_key_mix_editions` verifying correct normalization of mix edition album titles.
+    - Added unit test `test_compute_canonical_album_key_mix_editions` verifying correct normalization of mix edition album titles. Verified 174/174 unit tests passing.
 * **Why:**
-  - Mix editions were previously treated as distinct albums from standard editions during scrobble ingestion and playback history aggregation, fragmenting play counts and crate history.
+  - Mix editions were previously treated as distinct albums from standard editions during scrobble ingestion and playback history aggregation. Additionally, BigQuery merge queries on enrichment metadata encountered type mismatch errors when coalescing untyped JSON/DataFrame scalar outputs.
 * **How:**
-  - Updated edition blacklist and regex parsing patterns in pipeline and BQ services, added unit tests, and verified 174/174 unit tests passing.
+  - Updated edition normalization regex patterns, added explicit BQ casting in `enrich.py`, added unit tests, and verified 174/174 unit tests passing.
 
 ---
 
