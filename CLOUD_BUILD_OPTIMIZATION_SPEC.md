@@ -2,60 +2,49 @@
 
 ## 1. Overview & Problem Statement
 - **Problem:** Monolithic container builds for the web app (`src/report_v2`) and pipeline (`src/pipeline_v2`) previously installed heavy machine learning and numerical computing dependencies (`torch`, `sentence-transformers`, `pandas`, `numpy`) from scratch during every Cloud Build execution.
-- **Impact:** Builds routinely took **11+ minutes**, frequently triggering local CLI timeouts and blocking deployments.
-- **Solution:** A two-tier optimization strategy combining **Artifact Registry Docker Layer Caching (`--cache-from`)** and a **Pre-Built Base Image Architecture (`spotify-base`)**.
+- **Impact:** Builds routinely took **11+ minutes**, exceeding Cloud Build's default 600s timeout and blocking deployments.
+- **Solution:** A two-tier architecture combining a **pre-built base image (`spotify-base`)** with **Artifact Registry Docker layer caching (`--cache-from`)** in a single root `cloudbuild.yaml`.
 
 ---
 
 ## 2. Architecture: Pre-Built Base Image Strategy
 
-To ensure builds remain under 30 seconds even when application code or requirements change, heavy dependencies are decoupled from application code into a shared base image.
+Heavy dependencies are decoupled from application code into a shared base image.
 
-### A. Base Image (`src/base/Dockerfile` or root base)
-- **Contents:** Python 3.11-slim, PyTorch (CPU), Hugging Face Transformers, Sentence-Transformers, Pandas, NumPy, and pre-cached Hugging Face models (`all-MiniLM-L6-v2`).
+### A. Base Image (`src/base/Dockerfile`)
+- **Contents:** Python 3.11-slim, PyTorch (CPU-only wheel), Sentence-Transformers, Pandas, NumPy, and the pre-cached `all-MiniLM-L6-v2` model.
 - **Target Image:** `europe-west2-docker.pkg.dev/secret-compass-181513/spotify-repo/spotify-base:latest`
-- **Cadence:** Built and pushed only when core ML/runtime dependencies (`requirements.txt`) change (e.g., quarterly or during major upgrades).
+- **Rebuild cadence:** Only when `src/base/` or core ML dependencies change (e.g., quarterly or during major upgrades), via `_BUILD_BASE=true` (see §4).
 
 ### B. Application Images (`src/report_v2/Dockerfile`, `src/pipeline_v2/Dockerfile`)
 - **Base Reference:** `FROM europe-west2-docker.pkg.dev/secret-compass-181513/spotify-repo/spotify-base:latest`
-- **Contents:** Only application source code (`app.py`, `routes/`, `services/`, `pipeline_v2/`) and configuration files.
-- **Build Time:** ~15–30 seconds (skipping all package downloads and compilation).
+- **Contents:** Application requirements (only deltas install on top of the base) plus application source code and configuration.
+- **Build Time:** ~15–60 seconds when the base image and requirements are unchanged.
 
 ---
 
-## 3. Orchestration: Optimized `cloudbuild.yaml`
+## 3. Orchestration: Root `cloudbuild.yaml`
 
-The root `cloudbuild.yaml` orchestrates multi-container builds with incremental layer caching:
+The root `cloudbuild.yaml` builds **both** containers in one pipeline:
 
-```yaml
-steps:
-  # 1. Pull existing web app image for cache reference
-  - name: 'gcr.io/cloud-builders/docker'
-    entrypoint: 'bash'
-    args:
-      - '-c'
-      - 'docker pull europe-west2-docker.pkg.dev/secret-compass-181513/spotify-repo/spotify-dashboard-v2:latest || exit 0'
-
-  # 2. Build Web App container using cache
-  - name: 'gcr.io/cloud-builders/docker'
-    args:
-      - 'build'
-      - '--cache-from=europe-west2-docker.pkg.dev/secret-compass-181513/spotify-repo/spotify-dashboard-v2:latest'
-      - '-t'
-      - 'europe-west2-docker.pkg.dev/secret-compass-181513/spotify-repo/spotify-dashboard-v2:latest'
-      - './src/report_v2'
-
-  # 3. Push Web App container
-  - name: 'gcr.io/cloud-builders/docker'
-    args:
-      - 'push'
-      - 'europe-west2-docker.pkg.dev/secret-compass-181513/spotify-repo/spotify-dashboard-v2:latest'
-...
-```
+- **Base image steps (opt-in):** built and pushed only when `_BUILD_BASE=true`.
+- **Cache pull steps:** pull the existing `:latest` image per container. A pull failure on an image that *exists* in Artifact Registry fails the build loudly (auth/permission problems can no longer silently degrade into full rebuilds).
+- **Build steps:** `docker build --cache-from=<existing :latest image>`.
+- **Push steps:** push `:latest` **and** an immutable `<SHORT_SHA>` tag for deterministic rollback (falling back to a timestamp tag when no commit SHA is available).
+- **Guardrails:** `timeout: 1800s` (above the default 600s) and `options.machineType: E2_HIGHCPU_8`; the redundant trailing `images:` re-push was removed.
 
 ---
 
 ## 4. Operational Guardrails & Execution
 
-- **Asynchronous Submissions:** Always submit builds via `gcloud builds submit --config=cloudbuild.yaml . --async` to decouple local terminals from long-running remote builds.
-- **Monitoring:** Track build status and logs directly via the Google Cloud Build console or CLI (`gcloud builds list`).
+- **Standard builds (both containers, cached):**
+  ```bash
+  gcloud builds submit --config=cloudbuild.yaml . --async
+  ```
+- **Base image rebuild (after `src/base` or core ML dependency changes):**
+  ```bash
+  gcloud builds submit --config=cloudbuild.yaml . --substitutions=_BUILD_BASE=true --async
+  ```
+- **First run:** the base image does not exist yet — run the `_BUILD_BASE=true` command once before the standard build.
+- **Monitoring:** Track build status and logs via `gcloud builds list` or the Google Cloud Build console.
+- **Rollback:** Deploy a previous commit-SHA tag (e.g., `spotify-dashboard-v2:<short-sha>`) instead of `:latest`.
