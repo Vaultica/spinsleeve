@@ -61,7 +61,7 @@ Automatically loaded by Gemini CLI at session start. Defines non-negotiable arch
 
 ## 4. Active State & Next Milestones
 
-* **Current Production Release:** `v2.9.2` (APP-19 vibe engine warm-up hardening — thread-safe model init + visible diagnostics, 173/173 unit tests passing).
+* **Current Production Release:** `v2.9.3` (Mix edition canonical key normalization PR #18, BigQuery enrichment type fix PR #19, Cloud Build Docker layer caching & pre-built base image spec PR #20, 174/174 unit tests passing).
 * **Next Planned Milestone:** `Phase 8` — Live Apple Developer Account Enrollment & Web API Token Exchange (`APP-02c`).
 
 ---
@@ -95,6 +95,7 @@ When the user says **"close the build session"**, invoke `@session_closer` to ve
 | **`v2.9.0 (PR #12)`** | 2026-11-28 | 4 | ~250,000 | ~5,500 | **~$0.02** | Admin Emergency Rescue Key (`ADMIN_RESCUE_KEY`) & zero-lockout protocol (`/admin/rescue`), auto-revert on `/logout`, pending screen revert button, gatefold datastore index & track flash fixes, unified crate navigation, `CLOUDSDK_PYTHON` deployment assistant enforcement, 119/119 unit tests passing (`fix/admin-emergency-rescue`). |
 | **`v2.9.1 (PR #13)`** | 2026-11-28 | 6 | ~350,000 | ~7,500 | **~$0.03** | APP-19 LLM Vibe Digger upgrade with pluggable Mistral (`mistral-small-latest`) / Gemini (`gemini-3.5-flash-lite`) providers (`vibe_llm.py`), Deep Rerank UI toggle & execution path status chips (`engine`, `cached`, `fallback`), truncation resilience, structured INFO logging per vibe search outcome, APP-19B Vibe Discovery spec (`APP_19B_DISCOVERY_SPEC.md`), 169/169 unit tests passing, manual production deployment (`feat/app-19-llm-vibe`). |
 | **`v2.9.2 (PR #15)`** | 2026-11-29 | 20 | ~1,400,000 | ~35,000 | **~$0.08** | APP-19 boot-time vibe warm-up hardening (thread-safe `_get_transformer_model()` double-checked locking, WARNING diagnostics, warm-up duration log, `tests/test_vibe_warmup.py`), APP-19 LLM provider secrets runbook (PR #14), APP-19B Vibe Discovery prototype + ground-truth eval harness & §7.5/§16 spec amendments (draft PR #16), 173/173 unit tests passing. |
+| **`v2.9.3 (PRs #18, #19)`** | 2026-12-03 | 5 | ~300,000 | ~8,000 | **~$0.02** | Mix edition canonical key normalization (`tests/test_canonical_dedup.py`), enrichment pipeline BigQuery `COALESCE` type mismatch fix (`src/pipeline_v2/enrich.py`), 174/174 unit tests passing. |
 
 ---
 
