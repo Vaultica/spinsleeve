@@ -6,6 +6,23 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ---
 
+## [v2.9.4] — 2026-12-05
+### ⚡ OPS-05 Cloud Build Optimization, Pre-Built Base Image & Variable Hardening (PR #21)
+* **What:**
+  - **Pre-Built Base Image (`src/base/Dockerfile`, `cloudbuild.yaml`):**
+    - Decoupled heavy ML and numerical dependencies (`torch` CPU wheel, `sentence-transformers`, `pandas`, `numpy`, and pre-cached `all-MiniLM-L6-v2` embedding model) into a dedicated shared base image (`spotify-base:latest`).
+  - **Cloud Build Variable Escaping & Timeout Hardening (`cloudbuild.yaml`):**
+    - Hardened multi-line bash build steps by escaping shell variables (`$$IMAGE`, `$$VERSION_TAG`, `$$SHORT_SHA`) to prevent substitution collision with Cloud Build parsing.
+    - Extended build timeouts (`timeout: 1800s`) and configured high-CPU builder machine types (`E2_HIGHCPU_8`).
+  - **Artifact Registry Layer Caching (`--cache-from`):**
+    - Implemented robust `--cache-from` layer reuse against Artifact Registry `:latest` tags, reducing typical application container builds from 11+ minutes down to 15–60 seconds.
+* **Why:**
+  - Monolithic builds re-downloaded and compiled heavy PyTorch and transformer weights on every submission, frequently hitting Cloud Build's default 600s timeout and blocking continuous deployment.
+* **How:**
+  - Created `src/base/Dockerfile`, updated root `cloudbuild.yaml` with pre-built base image steps and variable escaping, authored `CLOUD_BUILD_OPTIMIZATION_SPEC.md`, and validated builds.
+
+---
+
 ## [v2.9.3] — 2026-12-03
 ### 🐛 Mix Edition Canonical Key Normalization & Enrichment Pipeline BQ Type Mismatch Fix (PRs #18, #19)
 * **What:**

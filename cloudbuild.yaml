@@ -1,48 +1,114 @@
+substitutions:
+  _REGISTRY: europe-west2-docker.pkg.dev/secret-compass-181513/spotify-repo
+  _BUILD_BASE: 'false'
+
+options:
+  machineType: E2_HIGHCPU_8
+
+timeout: 1800s
+
 steps:
-  # 1. Pull existing web app image for Docker layer caching
+  # 1. (Optional) Rebuild the shared heavy-dependency base image.
   - name: 'gcr.io/cloud-builders/docker'
     entrypoint: 'bash'
     args:
       - '-c'
-      - 'docker pull europe-west2-docker.pkg.dev/secret-compass-181513/spotify-repo/spotify-dashboard-v2:latest || exit 0'
+      - |
+        if [ "${_BUILD_BASE}" != "true" ]; then
+          echo "_BUILD_BASE is not 'true'; skipping base image build"
+          exit 0
+        fi
+        docker build \
+          -t ${_REGISTRY}/spotify-base:latest \
+          ./src/base
 
-  # 2. Build Web App container with layer caching
+  # 2. (Optional) Push the rebuilt base image
+  - name: 'gcr.io/cloud-builders/docker'
+    entrypoint: 'bash'
+    args:
+      - '-c'
+      - |
+        if [ "${_BUILD_BASE}" != "true" ]; then
+          exit 0
+        fi
+        docker push ${_REGISTRY}/spotify-base:latest
+
+  # 3. Pull the existing web app image for Docker layer caching.
+  - name: 'gcr.io/cloud-builders/docker'
+    entrypoint: 'bash'
+    args:
+      - '-c'
+      - |
+        IMAGE=${_REGISTRY}/spotify-dashboard-v2:latest
+        export DOCKER_CLI_EXPERIMENTAL=enabled
+        if docker pull "$$IMAGE"; then
+          echo "Cache image pulled: $$IMAGE"
+        elif docker manifest inspect "$$IMAGE" >/dev/null 2>&1; then
+          echo "ERROR: $$IMAGE exists in Artifact Registry but could not be pulled."
+          echo "Check Cloud Build service account Artifact Registry Reader permissions."
+          exit 1
+        else
+          echo "No cache image present; building without cache."
+        fi
+
+  # 4. Build Web App container with layer caching
   - name: 'gcr.io/cloud-builders/docker'
     args:
       - 'build'
-      - '--cache-from=europe-west2-docker.pkg.dev/secret-compass-181513/spotify-repo/spotify-dashboard-v2:latest'
+      - '--cache-from=${_REGISTRY}/spotify-dashboard-v2:latest'
       - '-t'
-      - 'europe-west2-docker.pkg.dev/secret-compass-181513/spotify-repo/spotify-dashboard-v2:latest'
+      - '${_REGISTRY}/spotify-dashboard-v2:latest'
       - './src/report_v2'
 
-  # 3. Push Web App container
-  - name: 'gcr.io/cloud-builders/docker'
-    args:
-      - 'push'
-      - 'europe-west2-docker.pkg.dev/secret-compass-181513/spotify-repo/spotify-dashboard-v2:latest'
-
-  # 4. Pull existing pipeline image for Docker layer caching
+  # 5. Tag with the commit SHA for immutable rollback and push both tags
   - name: 'gcr.io/cloud-builders/docker'
     entrypoint: 'bash'
     args:
       - '-c'
-      - 'docker pull europe-west2-docker.pkg.dev/secret-compass-181513/spotify-repo/spotify-v2-pipeline:latest || exit 0'
+      - |
+        IMAGE=${_REGISTRY}/spotify-dashboard-v2
+        VERSION_TAG=$${SHORT_SHA:-manual-$$(date +%Y%m%d-%H%M%S)}
+        docker tag "$$IMAGE:latest" "$$IMAGE:$$VERSION_TAG"
+        docker push "$$IMAGE:latest"
+        docker push "$$IMAGE:$$VERSION_TAG"
+        echo "Pushed $$IMAGE:latest and $$IMAGE:$$VERSION_TAG"
 
-  # 5. Build Pipeline container with layer caching
+  # 6. Pull the existing pipeline image for Docker layer caching
+  - name: 'gcr.io/cloud-builders/docker'
+    entrypoint: 'bash'
+    args:
+      - '-c'
+      - |
+        IMAGE=${_REGISTRY}/spotify-v2-pipeline:latest
+        export DOCKER_CLI_EXPERIMENTAL=enabled
+        if docker pull "$$IMAGE"; then
+          echo "Cache image pulled: $$IMAGE"
+        elif docker manifest inspect "$$IMAGE" >/dev/null 2>&1; then
+          echo "ERROR: $$IMAGE exists in Artifact Registry but could not be pulled."
+          echo "Check Cloud Build service account Artifact Registry Reader permissions."
+          exit 1
+        else
+          echo "No cache image present; building without cache."
+        fi
+
+  # 7. Build Pipeline container with layer caching
   - name: 'gcr.io/cloud-builders/docker'
     args:
       - 'build'
-      - '--cache-from=europe-west2-docker.pkg.dev/secret-compass-181513/spotify-repo/spotify-v2-pipeline:latest'
+      - '--cache-from=${_REGISTRY}/spotify-v2-pipeline:latest'
       - '-t'
-      - 'europe-west2-docker.pkg.dev/secret-compass-181513/spotify-repo/spotify-v2-pipeline:latest'
+      - '${_REGISTRY}/spotify-v2-pipeline:latest'
       - './src/pipeline_v2'
 
-  # 6. Push Pipeline container
+  # 8. Tag with the commit SHA for immutable rollback and push both tags
   - name: 'gcr.io/cloud-builders/docker'
+    entrypoint: 'bash'
     args:
-      - 'push'
-      - 'europe-west2-docker.pkg.dev/secret-compass-181513/spotify-repo/spotify-v2-pipeline:latest'
-
-images:
-  - 'europe-west2-docker.pkg.dev/secret-compass-181513/spotify-repo/spotify-dashboard-v2:latest'
-  - 'europe-west2-docker.pkg.dev/secret-compass-181513/spotify-repo/spotify-v2-pipeline:latest'
+      - '-c'
+      - |
+        IMAGE=${_REGISTRY}/spotify-v2-pipeline
+        VERSION_TAG=$${SHORT_SHA:-manual-$$(date +%Y%m%d-%H%M%S)}
+        docker tag "$$IMAGE:latest" "$$IMAGE:$$VERSION_TAG"
+        docker push "$$IMAGE:latest"
+        docker push "$$IMAGE:$$VERSION_TAG"
+        echo "Pushed $$IMAGE:latest and $$IMAGE:$$VERSION_TAG"
