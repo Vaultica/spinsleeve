@@ -9,8 +9,6 @@ timeout: 1800s
 
 steps:
   # 1. (Optional) Rebuild the shared heavy-dependency base image.
-  #    Run with --substitutions=_BUILD_BASE=true when src/base or core ML
-  #    dependencies change; the app images reference it via FROM.
   - name: 'gcr.io/cloud-builders/docker'
     entrypoint: 'bash'
     args:
@@ -36,8 +34,6 @@ steps:
         docker push ${_REGISTRY}/spotify-base:latest
 
   # 3. Pull the existing web app image for Docker layer caching.
-  #    Fails loudly if the image exists but cannot be pulled (auth/network),
-  #    so a silent cache miss can never turn into a slow, timing-out build.
   - name: 'gcr.io/cloud-builders/docker'
     entrypoint: 'bash'
     args:
@@ -45,10 +41,10 @@ steps:
       - |
         IMAGE=${_REGISTRY}/spotify-dashboard-v2:latest
         export DOCKER_CLI_EXPERIMENTAL=enabled
-        if docker pull "$IMAGE"; then
-          echo "Cache image pulled: $IMAGE"
-        elif docker manifest inspect "$IMAGE" >/dev/null 2>&1; then
-          echo "ERROR: $IMAGE exists in Artifact Registry but could not be pulled."
+        if docker pull "$$IMAGE"; then
+          echo "Cache image pulled: $$IMAGE"
+        elif docker manifest inspect "$$IMAGE" >/dev/null 2>&1; then
+          echo "ERROR: $$IMAGE exists in Artifact Registry but could not be pulled."
           echo "Check Cloud Build service account Artifact Registry Reader permissions."
           exit 1
         else
@@ -72,10 +68,10 @@ steps:
       - |
         IMAGE=${_REGISTRY}/spotify-dashboard-v2
         VERSION_TAG=$${SHORT_SHA:-manual-$$(date +%Y%m%d-%H%M%S)}
-        docker tag "$IMAGE:latest" "$IMAGE:$VERSION_TAG"
-        docker push "$IMAGE:latest"
-        docker push "$IMAGE:$VERSION_TAG"
-        echo "Pushed $IMAGE:latest and $IMAGE:$VERSION_TAG"
+        docker tag "$$IMAGE:latest" "$$IMAGE:$$VERSION_TAG"
+        docker push "$$IMAGE:latest"
+        docker push "$$IMAGE:$$VERSION_TAG"
+        echo "Pushed $$IMAGE:latest and $$IMAGE:$$VERSION_TAG"
 
   # 6. Pull the existing pipeline image for Docker layer caching
   - name: 'gcr.io/cloud-builders/docker'
@@ -85,10 +81,10 @@ steps:
       - |
         IMAGE=${_REGISTRY}/spotify-v2-pipeline:latest
         export DOCKER_CLI_EXPERIMENTAL=enabled
-        if docker pull "$IMAGE"; then
-          echo "Cache image pulled: $IMAGE"
-        elif docker manifest inspect "$IMAGE" >/dev/null 2>&1; then
-          echo "ERROR: $IMAGE exists in Artifact Registry but could not be pulled."
+        if docker pull "$$IMAGE"; then
+          echo "Cache image pulled: $$IMAGE"
+        elif docker manifest inspect "$$IMAGE" >/dev/null 2>&1; then
+          echo "ERROR: $$IMAGE exists in Artifact Registry but could not be pulled."
           echo "Check Cloud Build service account Artifact Registry Reader permissions."
           exit 1
         else
@@ -112,7 +108,7 @@ steps:
       - |
         IMAGE=${_REGISTRY}/spotify-v2-pipeline
         VERSION_TAG=$${SHORT_SHA:-manual-$$(date +%Y%m%d-%H%M%S)}
-        docker tag "$IMAGE:latest" "$IMAGE:$VERSION_TAG"
-        docker push "$IMAGE:latest"
-        docker push "$IMAGE:$VERSION_TAG"
-        echo "Pushed $IMAGE:latest and $IMAGE:$VERSION_TAG"
+        docker tag "$$IMAGE:latest" "$$IMAGE:$$VERSION_TAG"
+        docker push "$$IMAGE:latest"
+        docker push "$$IMAGE:$$VERSION_TAG"
+        echo "Pushed $$IMAGE:latest and $$IMAGE:$$VERSION_TAG"

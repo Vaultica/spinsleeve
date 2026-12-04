@@ -356,6 +356,17 @@ Features are indexed with unique alphanumeric category codes. Prioritization and
 
 ---
 
+#### `OPS-05`: ✅ ~~Cloud Build Optimization & Pre-Built Base Image Architecture~~ (`v2.9.4`)
+* **Problem:**  
+  Monolithic container builds for the web app (`src/report_v2`) and pipeline (`src/pipeline_v2`) previously installed heavy machine learning and numerical computing dependencies (`torch`, `sentence-transformers`, `pandas`, `numpy`) from scratch during every Cloud Build execution, regularly exceeding Cloud Build's default 600s timeout.
+* **Solution:**  
+  A two-tier architecture combining a **pre-built base image (`spotify-base`)** with **Artifact Registry Docker layer caching (`--cache-from`)** in a single root `cloudbuild.yaml`:
+  1. **Shared Base Image (`src/base/Dockerfile`):** Bundles Python 3.11-slim, PyTorch CPU wheel, Sentence-Transformers, Pandas, NumPy, and the pre-cached `all-MiniLM-L6-v2` embedding model.
+  2. **Root Orchestration (`cloudbuild.yaml`):** Implements conditional base building (`_BUILD_BASE=true`), strict layer caching, and variable escaping (`$$IMAGE`, `$$VERSION_TAG`, `$$SHORT_SHA`) for substitution safety.
+* **Status & Release:** ✅ **Completed** (`v2.9.4`) • **Effort & Complexity:** ~4 hours • **Complexity:** **Medium**
+
+---
+
 <a id="app-category"></a>
 ### 🎵 Category: Core Application & Vinyl Streaming (`APP`)
 
