@@ -347,7 +347,28 @@
                 </div>
             </div>
 
-            <!-- Discovery Results Section (APP-19B) -->
+            <!-- Discovery Lite Gatefold Modal (APP-19B section 8 v1 — distinct presentation, never full gatefold chrome) -->
+        <div id="discoveryGatefoldModal" class="fixed inset-0 z-50 hidden bg-black/85 backdrop-blur-md flex items-center justify-center p-2 sm:p-4" onclick="if(event.target===this)closeDiscoveryGatefold()">
+            <div class="card-bg w-full max-w-lg rounded-3xl border border-indigo-500/30 shadow-2xl p-6 relative max-h-[90vh] overflow-y-auto">
+                <button onclick="closeDiscoveryGatefold()" class="absolute top-4 right-4 text-gray-400 hover:text-white text-lg transition">✕</button>
+                <div class="flex gap-4 items-center mb-4">
+                    <img id="dgCover" src="" class="w-24 h-24 rounded-xl object-cover shadow-lg border border-gray-800" alt="Cover">
+                    <div class="min-w-0">
+                        <h3 id="dgTitle" class="text-base font-black text-white truncate"></h3>
+                        <p id="dgArtist" class="text-xs text-gray-300 truncate"></p>
+                        <p id="dgYear" class="text-[11px] text-gray-500 font-mono mt-0.5"></p>
+                        <a id="dgSpotify" href="#" target="_blank" class="text-[11px] text-indigo-400 hover:text-indigo-300 font-semibold underline mt-1 inline-block">Open on Spotify →</a>
+                    </div>
+                </div>
+                <div id="dgNotesWrap" class="bg-indigo-500/10 border border-indigo-500/20 rounded-xl p-3 mb-4">
+                    <p class="text-[10px] font-mono font-bold text-indigo-300 uppercase tracking-wider mb-1"><span>🔍</span> Discovery Liner Notes</p>
+                    <p id="dgNotes" class="text-[11px] text-gray-200 leading-relaxed italic">✍️ Writing liner notes…</p>
+                </div>
+                <div id="dgTracks" class="text-[11px] text-gray-300 max-h-56 overflow-y-auto space-y-3"></div>
+            </div>
+        </div>
+
+        <!-- Discovery Results Section (APP-19B) -->
             <div id="discoverySection" class="hidden mb-10">
                 <div class="flex items-center justify-between mb-4">
                     <div>
@@ -2087,14 +2108,36 @@
             if (discContainer) discContainer.innerHTML = `<div class="col-span-3 py-10 text-center text-indigo-400 text-xs animate-pulse">🔍 Hunting beyond your crate for real Spotify albums matching "${query}"...</div>`;
 
             try {
-                const res = await fetch(`/beta/api/crate/vibe-discovery?q=${encodeURIComponent(query)}&limit=12`);
-                const data = await res.json();
+                const discBtnOriginal = discBtn ? discBtn.innerHTML : null;
+                let data = null;
+                let polls = 0;
+                while (true) {
+                    const res = await fetch(`/beta/api/crate/vibe-discovery?q=${encodeURIComponent(query)}&limit=12`);
+                    data = await res.json();
+                    if (res.status !== 202 || !data.pending || polls >= 8) break;
+                    polls++;
+                    if (discContainer) discContainer.innerHTML = `<div class="col-span-3 py-10 text-center text-indigo-400 text-xs animate-pulse">${String.fromCodePoint(0x1F50D)} Hunting beyond your crate\u2026</div>`;
+                    await new Promise(r => setTimeout(r, 1000));
+                }
+                if (data.pending) {
+                    if (discContainer) discContainer.innerHTML = `<div class="col-span-3 py-10 text-center text-gray-400 text-xs">Still digging \u2014 the hunt is taking longer than expected. Try again in a moment.</div>`;
+                    if (discBtn && discBtnOriginal) discBtn.innerHTML = discBtnOriginal;
+                    return;
+                }
+                if (data.crate_fallback) {
+                    const chip = data.banner || "Discovery unavailable \u2014 showing crate matches";
+                    if (discSubtext) discSubtext.innerText = chip;
+                    if (discContainer) discContainer.innerHTML = `<div class="col-span-3 py-6 px-4 text-center text-amber-300 text-xs bg-amber-500/10 border border-amber-500/30 rounded-2xl">${String.fromCodePoint(0x1F50D)} ${chip}</div>`;
+                    if (discBtn && discBtnOriginal) discBtn.innerHTML = discBtnOriginal;
+                    return;
+                }
+                lastDiscoveryResults = data.results || [];
 
                 if (discBtn) discBtn.innerHTML = `<span>🔭 Dig Beyond the Crate</span>`;
 
                 if (data.results && data.results.length > 0) {
                     if (discSubtext) discSubtext.innerText = `Found ${data.results.length} discovered albums (yield: ${(data.yield * 100).toFixed(0)}%)`;
-                    discContainer.innerHTML = data.results.map(r => `
+                    discContainer.innerHTML = data.results.map((r, idx) => `
                         <div class="card-bg p-4 rounded-2xl border border-indigo-500/30 hover:border-indigo-500/60 transition shadow-lg flex flex-col justify-between">
                             <div>
                                 <div class="flex items-start justify-between gap-2 mb-3">
@@ -2102,7 +2145,7 @@
                                     <span class="text-[10px] font-mono text-gray-400">${r.release_year || '—'}</span>
                                 </div>
                                 <div class="flex gap-3 items-center mb-3">
-                                    <img src="${r.album_image_url || '/static/images/default_cover.png'}" class="w-16 h-16 rounded-xl object-cover shadow border border-gray-800 shrink-0" alt="Cover">
+                                    <img src="${r.album_image_url || '/static/images/default_cover.png'}" onclick="openDiscoveryGatefold(${idx})" class="w-16 h-16 rounded-xl object-cover shadow border border-gray-800 shrink-0 cursor-pointer hover:ring-2 hover:ring-indigo-500/60 transition" alt="Cover" title="Open discovery gatefold">
                                     <div class="min-w-0">
                                         <h4 class="text-xs font-bold text-white truncate" title="${r.album_name}">${r.album_name}</h4>
                                         <p class="text-[11px] text-gray-300 truncate" title="${r.artist_name}">${r.artist_name}</p>
@@ -2111,7 +2154,10 @@
                                 <p class="text-[11px] text-indigo-200/90 italic bg-indigo-500/10 p-2.5 rounded-xl border border-indigo-500/20 mb-3" title="${r.llm_reason}">"${r.llm_reason}"</p>
                             </div>
                             <div class="flex items-center justify-between pt-2 border-t border-gray-800/80">
-                                <a href="${r.album_url}" target="_blank" class="text-[11px] text-indigo-400 hover:text-indigo-300 font-semibold underline">Open on Spotify →</a>
+                                <div class="flex items-center gap-2">
+                                    <button onclick="openDiscoveryGatefold(${idx})" class="text-[10px] font-bold bg-indigo-500/20 hover:bg-indigo-500/30 text-indigo-300 border border-indigo-500/30 px-2 py-1 rounded-lg transition">📖 Notes</button>
+                                    <a href="${r.album_url}" target="_blank" class="text-[11px] text-indigo-400 hover:text-indigo-300 font-semibold underline">Open on Spotify →</a>
+                                </div>
                                 <button onclick="saveDiscoveredAlbum('${r.album_id}', '${r.album_name.replace(/'/g, "\\'")}')" class="text-[10px] font-bold bg-emerald-500 hover:bg-emerald-400 text-black px-2.5 py-1 rounded-lg transition shadow">Save to Library</button>
                             </div>
                         </div>
@@ -2123,6 +2169,64 @@
                 console.error("Discovery error:", err);
                 if (discBtn) discBtn.innerHTML = `<span>🔭 Dig Beyond the Crate</span>`;
                 if (discContainer) discContainer.innerHTML = `<div class="col-span-3 py-10 text-center text-rose-400 text-xs">Discovery search failed. Please try again.</div>`;
+            }
+        }
+
+        let lastDiscoveryResults = [];
+
+        function closeDiscoveryGatefold() {
+            const modal = document.getElementById("discoveryGatefoldModal");
+            if (modal) modal.classList.add("hidden");
+        }
+
+        async function openDiscoveryGatefold(idx) {
+            const album = (lastDiscoveryResults || [])[idx];
+            const modal = document.getElementById("discoveryGatefoldModal");
+            if (!album || !modal) return;
+
+            const coverEl = document.getElementById("dgCover");
+            const titleEl = document.getElementById("dgTitle");
+            const artistEl = document.getElementById("dgArtist");
+            const yearEl = document.getElementById("dgYear");
+            const spotEl = document.getElementById("dgSpotify");
+            const notesWrap = document.getElementById("dgNotesWrap");
+            const notesEl = document.getElementById("dgNotes");
+            const tracksEl = document.getElementById("dgTracks");
+
+            if (coverEl) coverEl.src = album.album_image_url || '/static/images/default_cover.png';
+            if (titleEl) titleEl.innerText = album.album_name || '';
+            if (artistEl) artistEl.innerText = album.artist_name || '';
+            if (yearEl) yearEl.innerText = album.release_year || '';
+            if (spotEl) spotEl.href = album.album_url || '#';
+            if (notesWrap) notesWrap.classList.remove("hidden");
+            if (notesEl) notesEl.innerText = "\u270D\uFE0F Writing liner notes\u2026";
+            if (tracksEl) tracksEl.innerHTML = '<p class="text-gray-500 italic animate-pulse py-2 text-center">Loading tracklist\u2026</p>';
+            modal.classList.remove("hidden");
+
+            try {
+                const res = await fetch(`/beta/api/crate/vibe-discovery/notes?album_id=${encodeURIComponent(album.album_id)}&album_name=${encodeURIComponent(album.album_name || '')}&artist_name=${encodeURIComponent(album.artist_name || '')}`);
+                const data = await res.json();
+                if (notesEl) notesEl.innerText = data.notes || "Liner notes unavailable for this album.";
+            } catch (e) {
+                if (notesEl) notesEl.innerText = "Liner notes unavailable for this album.";
+            }
+
+            try {
+                const res = await fetch(`/api/album/${encodeURIComponent(album.album_id)}/tracks`);
+                const data = await res.json();
+                const sides = data.sides || {};
+                const html = Object.keys(sides).map(side => {
+                    const tracks = sides[side] || [];
+                    if (!tracks.length) return '';
+                    const rows = tracks.map(t => {
+                        const name = typeof t === 'string' ? t : (t.name || t.track_name || '');
+                        return `<li class="flex justify-between gap-2 py-0.5"><span class="truncate">${name}</span></li>`;
+                    }).join('');
+                    return `<div><p class="text-[10px] font-mono font-bold text-indigo-300 uppercase tracking-wider mb-1">${side}</p><ul class="space-y-0.5">${rows}</ul></div>`;
+                }).join('');
+                if (tracksEl) tracksEl.innerHTML = html || '<p class="text-gray-500 italic py-2 text-center">Tracklist unavailable.</p>';
+            } catch (e) {
+                if (tracksEl) tracksEl.innerHTML = '<p class="text-gray-500 italic py-2 text-center">Tracklist unavailable.</p>';
             }
         }
 

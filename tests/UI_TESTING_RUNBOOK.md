@@ -82,6 +82,15 @@ Prompt kit (compare toggle off vs on per prompt; run each twice to verify the ca
 
 Pass criteria: rerank beats compiler/heuristic on negation, instrument-specificity, and label-knowledge prompts without regressing on label/era prompts; zero fallbacks on compiler; rerank timeout rate acceptable with `VIBE_LLM_TIMEOUT=4`.
 
+### 🔍 Dig Beyond the Crate (APP-19B Vibe Discovery)
+- [ ] **Button Gating:** Run a vibe search in Library Explorer or Crate Digger; verify the **🔍 Dig Beyond the Crate** button appears next to the Deep Rerank toggle and works on both consoles.
+- [ ] **Discovery Cards:** Click the button. Discovered albums render in the **Beyond the Crate** section, each wearing the 🔎 Discovery badge with the `llm_reason` fit line (no play-count badge), linking to Spotify.
+- [ ] **Pre-warm / Polling:** Click discovery immediately after a fresh vibe search. If the backend pre-warm is still running, verify the `🔍 Hunting beyond your crate…` banner shows and the UI polls (up to ~8s) before rendering results or the still-digging message.
+- [ ] **1-Click Save:** Click **Save to Library** on a discovered album; verify it saves via the existing save flow and the library refreshes.
+- [ ] **Lite Gatefold (📖 Notes):** Click a discovery card cover or **Notes** button. Verify the *lite* modal (cover, artist, year, Spotify link, one-paragraph LLM liner notes, Side A/B tracklist) — never the full archival gatefold chrome. Reopen the same album: notes load instantly from the 30d `VibeDiscoveryNotes` cache.
+- [ ] **Empty State:** Try an ungroundable phrasing; verify *"Couldn't ground enough real albums for this vibe — try a different phrasing."* and that no ungrounded suggestion ever renders.
+- [ ] **Fallback Chip:** With LLM keys removed (or provider down), verify the `🔍 Discovery unavailable — showing crate matches` chip appears and in-crate results remain visible.
+
 ### 📊 Telemetry & Analytics (`/analytics`)
 - [ ] **Listening Clock Heatmap:** Confirm the listening clock heatmap renders correctly.
 - [ ] **Timeframes:** Switch between dynamic date ranges (7d, 30d, This Year, All-Time) and verify listening telemetry updates.

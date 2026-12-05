@@ -5,14 +5,17 @@ Performs out-of-crate semantic vibe searches ("Beyond the Crate" 🔭) by combin
   1. The Vibe Compiler (reused from APP-19 `vibe_llm.py`) to extract structured intent.
   2. LLM world-knowledge recall grounded by the user's taste fingerprint and owned exclusion set.
   3. Deterministic Spotify catalog resolution (`sp.search`) with fuzzy matching and deduplication.
-  4. Caching via Cloud Datastore (`VibeSearchCache` keyed with `mode=discovery`).
+  4. Caching via Cloud Datastore (`VibeSearchCache` keyed with `mode=discovery`), with
+     speculative pre-warm (`VibeDiscoveryJob` records) and the 202 polling path.
+  5. Lite gatefold notes (`VibeDiscoveryNotes`, 30d TTL) for discovered albums.
 
-Key exports: vibe_discovery_search
+Key exports: vibe_discovery_search, get_discovery_notes, maybe_prewarm_discovery
 """
 import os
 import json
 import time
 import re
+import threading
 import difflib
 import logging
 from typing import Dict, Any, List, Tuple, Optional
@@ -21,11 +24,16 @@ import requests
 
 from services.vibe_llm import (
     VibeLLMError, _extract_json, _PROVIDER_CALLERS, validate_compiler_intent,
-    _COMPILER_SYSTEM_PROMPT, MISTRAL_API_URL, GEMINI_API_URL,
+    validate_rerank_output, _sanitize_payload, _llm_timeout,
+    _COMPILER_SYSTEM_PROMPT, _RERANK_SYSTEM_PROMPT, MISTRAL_API_URL, GEMINI_API_URL,
     DEFAULT_MISTRAL_COMPILER_MODEL, DEFAULT_GEMINI_MODEL
 )
 from services.catalog import fetch_user_album_data
-from services.datastore import get_vibe_search_from_datastore, save_vibe_search_to_datastore
+from services.datastore import (
+    get_vibe_search_from_datastore, save_vibe_search_to_datastore,
+    get_vibe_discovery_job, save_vibe_discovery_job,
+    get_vibe_discovery_notes, save_vibe_discovery_notes,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -34,6 +42,56 @@ MAX_RESOLVED = 12
 MATCH_THRESHOLD = 0.60
 YEAR_TOLERANCE = 2
 REASON_CHARS = 80
+MIN_RESULTS = 3          # spec 9.2: fewer grounded albums than this -> empty state
+PREWARM_DAILY_CAP = 400  # spec 6: per-instance daily pre-warm guard
+JOB_PENDING_STALE_SECONDS = 30  # a pending job older than this is considered dead (Cloud Run throttling)
+
+_prewarm_counter_lock = threading.Lock()
+_prewarm_counter = {"date": "", "count": 0}
+
+
+def _env_int(name: str, default: int) -> int:
+    try:
+        return int(str(os.environ.get(name, "")).strip())
+    except (TypeError, ValueError):
+        return default
+
+
+def _env_float(name: str, default: float) -> float:
+    try:
+        return float(str(os.environ.get(name, "")).strip())
+    except (TypeError, ValueError):
+        return default
+
+
+def _max_suggestions() -> int:
+    return max(5, min(20, _env_int("VIBE_DISCOVERY_MAX_SUGGESTIONS", MAX_SUGGESTIONS)))
+
+
+def _max_resolved() -> int:
+    return max(1, min(20, _env_int("VIBE_DISCOVERY_MAX_RESOLVED", MAX_RESOLVED)))
+
+
+def _match_threshold() -> float:
+    return max(0.30, min(0.95, _env_float("VIBE_DISCOVERY_MATCH_THRESHOLD", MATCH_THRESHOLD)))
+
+
+def _prewarm_enabled() -> bool:
+    return str(os.environ.get("VIBE_DISCOVERY_PREWARM", "1")).strip() != "0"
+
+
+def _prewarm_daily_cap() -> int:
+    return max(0, _env_int("VIBE_DISCOVERY_PREWARM_DAILY_CAP", PREWARM_DAILY_CAP))
+
+
+def _recall_llm_timeout() -> float:
+    override = str(os.environ.get("VIBE_DISCOVERY_LLM_TIMEOUT", "")).strip()
+    if override:
+        try:
+            return max(1.0, min(60.0, float(override)))
+        except ValueError:
+            pass
+    return _llm_timeout()
 
 _DISCOVERY_SYSTEM_PROMPT = (
     "You are an expert vinyl record crate-digger and archivist with encyclopedic knowledge of global music "
@@ -141,7 +199,7 @@ def run_compiler_intent(provider: str, query: str) -> Dict[str, Any]:
 
 
 def _call_llm_recall(provider: str, system_prompt: str, user_prompt: str) -> Dict[str, Any]:
-    timeout = float(os.environ.get("VIBE_DISCOVERY_LLM_TIMEOUT", "15"))
+    timeout = _recall_llm_timeout()
     if provider == "mistral":
         api_key = _safe_str(os.environ.get("MISTRAL_API_KEY"))
         if not api_key:
@@ -200,7 +258,7 @@ def validate_suggestions(data: Dict[str, Any]) -> List[Dict[str, Any]]:
     if not isinstance(suggestions, list):
         return []
     out = []
-    for item in suggestions[:MAX_SUGGESTIONS]:
+    for item in suggestions[:_max_suggestions()]:
         if not isinstance(item, dict):
             continue
         artist = _safe_str(item.get("artist"))
@@ -270,7 +328,7 @@ def resolve_suggestions(suggestions: List[Dict[str, Any]], sp,
             hit_name = _punct_free(_strip_noise(_clean_name(hit.get("name"))))
             sim = difflib.SequenceMatcher(None, want_album, hit_name).ratio()
             hit_year = _parse_year(hit.get("release_date"))
-            if sim < MATCH_THRESHOLD:
+            if sim < _match_threshold():
                 continue
             if s["year"] and hit_year and abs(s["year"] - hit_year) > YEAR_TOLERANCE:
                 continue
@@ -304,26 +362,51 @@ def resolve_suggestions(suggestions: List[Dict[str, Any]], sp,
             "match_similarity": round(sim, 3),
             "is_discovery": True,
         })
-        if len(resolved) >= MAX_RESOLVED:
+        if len(resolved) >= _max_resolved():
             break
     return resolved
 
 
-def vibe_discovery_search(user_id: str, query: str, provider: str = "auto",
-                          rerank: int = 0, limit: int = 12) -> Dict[str, Any]:
-    query = _safe_str(query)
-    if not query:
-        return {"query": "", "engine": "discovery", "discovery": True, "results_count": 0, "results": []}
+def discovery_job_key(user_id: str, query: str) -> str:
+    """VibeDiscoveryJob key: user::LOWER(TRIM(q)) (spec 5)."""
+    return f"{user_id}::{_safe_str(query).strip().lower()}"
 
-    from services.vibe_llm import resolve_provider_mode, build_cache_key
-    resolved_provider, _ = resolve_provider_mode(provider, "compiler")
-    cache_key = build_cache_key(user_id, query, "discovery", "all_time", resolved_provider, mode="discovery")
 
-    cached = get_vibe_search_from_datastore(user_id, cache_key)
-    if cached and isinstance(cached, dict):
-        logger.info("[%s] Vibe discovery served from Datastore cache: %s", user_id, cache_key)
-        return cached
+def _discovery_worthy(intent: Optional[Dict[str, Any]]) -> bool:
+    """Spec 6 rule 2: compiler intent flags discovery-worthiness; pure label/artist lookups do not qualify."""
+    if not isinstance(intent, dict):
+        return False
+    clean_query = _safe_str(intent.get("clean_vibe_query"))
+    if not clean_query:
+        return False
+    moods = intent.get("moods") or []
+    expanded = intent.get("expanded_terms") or intent.get("llm_expanded_terms") or []
+    genres = intent.get("macro_genres") or []
+    return bool(moods) or len(expanded) >= 2 or bool(genres)
 
+
+def _prewarm_under_cap() -> bool:
+    today = time.strftime("%Y-%m-%d")
+    with _prewarm_counter_lock:
+        if _prewarm_counter["date"] != today:
+            _prewarm_counter["date"] = today
+            _prewarm_counter["count"] = 0
+        return _prewarm_counter["count"] < _prewarm_daily_cap()
+
+
+def _bump_prewarm_counter() -> None:
+    today = time.strftime("%Y-%m-%d")
+    with _prewarm_counter_lock:
+        if _prewarm_counter["date"] != today:
+            _prewarm_counter["date"] = today
+            _prewarm_counter["count"] = 0
+        _prewarm_counter["count"] += 1
+
+
+def _compute_discovery_payload(user_id: str, query: str, resolved_provider: str,
+                               rerank: int = 0, limit: int = 12,
+                               precomputed_intent: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """Runs the full recall -> resolve -> (optional) rerank pipeline. Never raises (spec 9)."""
     started = time.perf_counter()
     try:
         catalog_data = fetch_user_album_data(user_id)
@@ -331,9 +414,9 @@ def vibe_discovery_search(user_id: str, query: str, provider: str = "auto",
         fingerprint = build_taste_fingerprint(albums)
         owned_pairs, owned_keys = build_owned_exclusion(albums)
 
-        intent = run_compiler_intent(resolved_provider, query)
+        intent = precomputed_intent if isinstance(precomputed_intent, dict) and precomputed_intent else \
+            run_compiler_intent(resolved_provider, query)
         owned_sample = sorted(f"{a} :: {b}" for a, b in list(owned_pairs)[:40])
-        system_prompt = _DISCOVERY_SYSTEM_PROMPT
         user_prompt = (
             f"Vibe request: {query}\n"
             f"Compiled intent: {json.dumps(intent, ensure_ascii=False)}\n"
@@ -341,13 +424,17 @@ def vibe_discovery_search(user_id: str, query: str, provider: str = "auto",
             f"Albums listener owns (do NOT suggest): {json.dumps(owned_sample, ensure_ascii=False)}"
         )
 
-        raw_recall = _call_llm_recall(resolved_provider, system_prompt, user_prompt)
+        raw_recall = _call_llm_recall(resolved_provider, _DISCOVERY_SYSTEM_PROMPT, user_prompt)
         suggestions = validate_suggestions(raw_recall)
 
         sp = build_spotify_client()
         resolved = resolve_suggestions(suggestions, sp, owned_pairs, owned_keys)
 
+        if rerank and resolved:
+            resolved = _rerank_resolved(query, resolved, resolved_provider)
+
         elapsed = (time.perf_counter() - started) * 1000.0
+        low_yield = len(resolved) < MIN_RESULTS
         payload = {
             "query": query,
             "engine": f"{resolved_provider}:discovery",
@@ -356,22 +443,201 @@ def vibe_discovery_search(user_id: str, query: str, provider: str = "auto",
             "suggested_count": len(suggestions),
             "resolved_count": len(resolved),
             "yield": round(len(resolved) / len(suggestions), 2) if suggestions else 0.0,
-            "results": resolved[:limit],
+            "results": [] if low_yield else resolved[:limit],
+            "low_yield": low_yield,
             "fallback": False,
+            "cached": False,
             "latency_ms": round(elapsed, 0),
         }
-        save_vibe_search_to_datastore(user_id, cache_key, payload)
-        return payload
+        return _sanitize_payload(payload)
     except Exception as e:
         logger.error("[%s] Vibe discovery failed (%s): %s", user_id, type(e).__name__, e, exc_info=True)
         elapsed = (time.perf_counter() - started) * 1000.0
-        return {
+        return _sanitize_payload({
             "query": query,
             "engine": f"{resolved_provider}:discovery",
             "discovery": True,
             "results_count": 0,
             "results": [],
+            "crate_fallback": True,
+            "banner": "🔍 Discovery unavailable — showing crate matches",
             "fallback": True,
             "error": str(e),
             "latency_ms": round(elapsed, 0),
-        }
+        })
+
+
+def _rerank_resolved(query: str, resolved: List[Dict[str, Any]], provider: str) -> List[Dict[str, Any]]:
+    """Spec 4.4: Option-3 reranker over the resolved pool; failure keeps recall order (spec 9.3)."""
+    try:
+        caller = _PROVIDER_CALLERS[provider]
+        rows = [{k: r[k] for k in ("album_id", "album_name", "artist_name", "release_year") if k in r}
+                for r in resolved]
+        valid_ids = {row["album_id"] for row in rows if row.get("album_id")}
+        user_prompt = f"Vibe request: {query}\nCandidates:\n{json.dumps(rows, ensure_ascii=False)}"
+        ranked = validate_rerank_output(caller("rerank", _RERANK_SYSTEM_PROMPT, user_prompt), valid_ids)
+        if not ranked:
+            return resolved
+        by_id = {r["album_id"]: r for r in resolved}
+        ordered, seen = [], set()
+        for entry in ranked:
+            item = dict(by_id[entry["album_id"]])
+            item["llm_reason"] = entry["reason"]
+            ordered.append(item)
+            seen.add(entry["album_id"])
+        ordered.extend(r for r in resolved if r["album_id"] not in seen)
+        return ordered
+    except Exception as e:
+        logger.warning("Vibe discovery rerank failed (keeping recall order): %s", e)
+        return resolved
+
+
+def vibe_discovery_search(user_id: str, query: str, provider: str = "auto",
+                          rerank: int = 0, limit: int = 12,
+                          precomputed_intent: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """Click-time entry point (spec 5): cache -> job record -> synchronous compute. Never raises."""
+    query = _safe_str(query)
+    if not query:
+        return {"query": "", "engine": "discovery", "discovery": True, "results_count": 0, "results": []}
+
+    from services.vibe_llm import resolve_provider_mode, build_cache_key
+    resolved_provider, _ = resolve_provider_mode(provider, "compiler")
+    cache_key = build_cache_key(user_id, query, "discovery", "all_time", resolved_provider, mode="discovery")
+    job_key = discovery_job_key(user_id, query)
+
+    cached = get_vibe_search_from_datastore(user_id, cache_key)
+    if cached and isinstance(cached, dict):
+        logger.info("[%s] Vibe discovery served from Datastore cache: %s", user_id, cache_key)
+        return cached
+
+    job = get_vibe_discovery_job(user_id, job_key)
+    if job and job.get("status") == "done" and isinstance(job.get("payload"), dict):
+        logger.info("[%s] Vibe discovery served from pre-warm job record: %s", user_id, job_key)
+        return job["payload"]
+    if job and job.get("status") == "pending":
+        created_ts = job.get("created_ts")
+        age = time.time() - created_ts.timestamp() if hasattr(created_ts, "timestamp") else 0.0
+        if age < JOB_PENDING_STALE_SECONDS:
+            return {"pending": True, "job_id": job_key, "discovery": True, "query": query}
+        logger.info("[%s] Stale pending discovery job %s (age=%.0fs); recomputing synchronously",
+                    user_id, job_key, age)
+
+    payload = _compute_discovery_payload(user_id, query, resolved_provider,
+                                         rerank=rerank, limit=limit,
+                                         precomputed_intent=precomputed_intent)
+    try:
+        save_vibe_discovery_job(user_id, job_key, "done", payload=payload)
+        save_vibe_search_to_datastore(user_id, cache_key, payload)
+    except Exception as e:
+        logger.warning("[%s] Vibe discovery cache/job write failed (serving payload anyway): %s", user_id, e)
+    return payload
+
+
+def maybe_prewarm_discovery(user_id: str, query: str, provider: str,
+                            vibe_payload: Dict[str, Any]) -> None:
+    """Spec 5-6: fire-and-forget pre-warm of discovery after a qualifying fresh vibe search."""
+    try:
+        if not _prewarm_enabled() or not _prewarm_under_cap():
+            return
+        if not isinstance(vibe_payload, dict) or vibe_payload.get("fallback") or vibe_payload.get("cached"):
+            return
+        intent = vibe_payload.get("detected_intent")
+        if not _discovery_worthy(intent):
+            return
+        _bump_prewarm_counter()
+
+        def _worker():
+            try:
+                job_key = discovery_job_key(user_id, query)
+                save_vibe_discovery_job(user_id, job_key, "pending")
+                payload = _compute_discovery_payload(user_id, query, provider,
+                                                     precomputed_intent=intent)
+                save_vibe_discovery_job(user_id, job_key, "done", payload=payload)
+                from services.vibe_llm import build_cache_key
+                cache_key = build_cache_key(user_id, query, "discovery", "all_time", provider, mode="discovery")
+                save_vibe_search_to_datastore(user_id, cache_key, payload)
+                logger.info("[%s] Vibe discovery pre-warm done (%s): suggested=%s resolved=%s",
+                            user_id, provider, payload.get("suggested_count"), payload.get("resolved_count"))
+            except Exception as e:
+                logger.warning("[%s] Vibe discovery pre-warm thread failed (ignored): %s", user_id, e)
+
+        threading.Thread(target=_worker, name="vibe-discovery-prewarm", daemon=True).start()
+    except Exception as e:
+        logger.debug("[%s] Vibe discovery pre-warm hook skipped: %s", user_id, e)
+
+
+def get_discovery_notes(album_id: str, album_name: str, artist_name: str,
+                        provider: str = "auto") -> Dict[str, Any]:
+    """Spec 8 v1 lite gatefold: one-paragraph LLM summary, generated on first open, 30d TTL. Never raises."""
+    album_id = _safe_str(album_id)
+    if not album_id:
+        return {"album_id": "", "notes": None}
+
+    cached = get_vibe_discovery_notes(album_id)
+    if cached:
+        return {"album_id": album_id, "notes": cached, "cached": True}
+
+    try:
+        from services.vibe_llm import resolve_provider_mode
+        resolved_provider, _ = resolve_provider_mode(provider, "compiler")
+        system_prompt = (
+            "You are a concise vinyl-liner-notes writer for a personal crate app. Write ONE paragraph "
+            "(max 120 words) introducing the album for a collector: its style, era, and why it matters. "
+            "Plain prose only, no markdown, no headings, no album or artist name repetition at the start."
+        )
+        user_prompt = f"Album: {album_name}\nArtist: {artist_name}"
+        notes = _call_llm_text(resolved_provider, system_prompt, user_prompt)
+        if not notes:
+            return {"album_id": album_id, "notes": None}
+        save_vibe_discovery_notes(album_id, notes)
+        return {"album_id": album_id, "notes": notes, "cached": False}
+    except Exception as e:
+        logger.warning("Vibe discovery notes generation failed for %s: %s", album_id, e)
+        return {"album_id": album_id, "notes": None}
+
+
+def _call_llm_text(provider: str, system_prompt: str, user_prompt: str) -> str:
+    """Plain-text LLM call (no JSON contract) for lite gatefold notes."""
+    if provider == "mistral":
+        api_key = _safe_str(os.environ.get("MISTRAL_API_KEY"))
+        if not api_key:
+            raise VibeLLMError("MISTRAL_API_KEY not configured")
+        model = _safe_str(os.environ.get("MISTRAL_COMPILER_MODEL")) or DEFAULT_MISTRAL_COMPILER_MODEL
+        res = requests.post(
+            MISTRAL_API_URL,
+            headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
+            json={
+                "model": model,
+                "messages": [
+                    {"role": "system", "content": system_prompt},
+                    {"role": "user", "content": user_prompt},
+                ],
+                "temperature": 0.4,
+                "max_tokens": 400,
+            },
+            timeout=_recall_llm_timeout(),
+        )
+        if res.status_code != 200:
+            raise VibeLLMError(f"Mistral HTTP {res.status_code}")
+        return _safe_str(res.json()["choices"][0]["message"]["content"])
+
+    api_key = _safe_str(os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY"))
+    if not api_key:
+        raise VibeLLMError("GEMINI_API_KEY not configured")
+    model = _safe_str(os.environ.get("GEMINI_MODEL")) or DEFAULT_GEMINI_MODEL
+    res = requests.post(
+        GEMINI_API_URL.format(model=model),
+        headers={"x-goog-api-key": api_key, "Content-Type": "application/json"},
+        json={
+            "systemInstruction": {"parts": [{"text": system_prompt}]},
+            "contents": [{"parts": [{"text": user_prompt}]}],
+            "generationConfig": {"temperature": 0.4, "maxOutputTokens": 400},
+        },
+        timeout=_recall_llm_timeout(),
+    )
+    if res.status_code != 200:
+        raise VibeLLMError(f"Gemini HTTP {res.status_code}")
+    parts = res.json()["candidates"][0]["content"]["parts"]
+    return "".join(
+        _safe_str(p.get("text")) for p in parts if isinstance(p, dict) and not p.get("thought")
+    ).strip()
