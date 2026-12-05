@@ -6,6 +6,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ---
 
+## [v2.9.5] — 2026-12-05
+### 🎵 APP-19B "Dig Beyond the Crate" Out-of-Crate Vibe Discovery & BigQuery Storage Accelerator (PRs #16, #25)
+* **What:**
+  - **Out-of-Crate Vibe Discovery (PR #16):**
+    - Added out-of-crate album discovery ("Dig Beyond the Crate") to Vibe Search, suggesting real albums outside the user's library via Mistral LLM and resolving them against Spotify metadata.
+    - Deployed to `spotify-dashboard-beta` with `VIBE_DISCOVERY_LLM_TIMEOUT=15` and Secret Manager bindings for `SPOTIPY_CLIENT_ID` and `SPOTIPY_CLIENT_SECRET`.
+  - **BigQuery Storage Read API Accelerator (PR #25):**
+    - Added `google-cloud-bigquery-storage>=2.26.0` and `pyarrow>=14.0.0` to `src/report_v2/requirements.txt` and `src/pipeline_v2/requirements.txt`.
+* **Why:**
+  - Enables users to discover new albums beyond their existing crate for a given vibe, and eliminates the ~10s REST fallback penalty during `to_dataframe()` fetches (e.g. `UserCatalogCache` rebuilds).
+
+---
+
 ## [v2.9.4] — 2026-12-05
 ### ⚡ OPS-05 Cloud Build Optimization, Pre-Built Base Image & Variable Hardening (PR #21)
 * **What:**
