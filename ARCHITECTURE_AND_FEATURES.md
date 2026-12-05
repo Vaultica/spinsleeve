@@ -87,6 +87,7 @@ src/report_v2/
   - **Zero-Database Vector Architecture:** Evaluates residual sonic prompts via in-memory NumPy dot products against a precomputed 384-dimensional flat binary embeddings matrix (`src/report_v2/data/embeddings_minilm.npy`, ~3.1 MB) at ~2.5ms latency and $0.00 BigQuery query cost.
   - **12" Gatefold Modal Record Label Imprint Badge:** Displays the album's record label on the left panel directly underneath the desktop sleeve cover across all views (`explorer.html`, `recommend.html`, `pals.html`), with 0ms instantaneous modal popup and asynchronous background audio/tracklist streaming.
   - **Crate Workspace Redesign:** Unifies navigation with a permanent top navbar link (`🔮 Crate Digger`) and a 3-way segmented workspace switcher (`[ 📁 Saved Vinyl ] [ 🔮 Crate Digger ] [ 📻 Streamed / Unowned ]`), removing obsolete legacy Vibe/Era pills and hiding library search/sort clutter in Digger mode. Verified by 118/118 unit tests passing.
+  - **Boot-Time Model Warm-Up Hardening (`v2.9.2`):** Boot warm-up daemon thread (`app.py` → `warmup_vibe_engine()`) races the first user dig no longer: `_get_transformer_model()` uses double-checked locking so the shared `SentenceTransformer` loads exactly once, warm-up failures surface as `WARNING` (previously invisible `DEBUG`), and successful warm-ups log their duration. Lazy init remains the safety net.
 
 ---
 

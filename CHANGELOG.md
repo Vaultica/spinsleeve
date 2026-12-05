@@ -6,6 +6,61 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ---
 
+## [v2.9.4] — 2026-12-05
+### ⚡ OPS-05 Cloud Build Optimization, Pre-Built Base Image & Variable Hardening (PR #21)
+* **What:**
+  - **Pre-Built Base Image (`src/base/Dockerfile`, `cloudbuild.yaml`):**
+    - Decoupled heavy ML and numerical dependencies (`torch` CPU wheel, `sentence-transformers`, `pandas`, `numpy`, and pre-cached `all-MiniLM-L6-v2` embedding model) into a dedicated shared base image (`spotify-base:latest`).
+  - **Cloud Build Variable Escaping & Timeout Hardening (`cloudbuild.yaml`):**
+    - Hardened multi-line bash build steps by escaping shell variables (`$$IMAGE`, `$$VERSION_TAG`, `$$SHORT_SHA`) to prevent substitution collision with Cloud Build parsing.
+    - Extended build timeouts (`timeout: 1800s`) and configured high-CPU builder machine types (`E2_HIGHCPU_8`).
+  - **Artifact Registry Layer Caching (`--cache-from`):**
+    - Implemented robust `--cache-from` layer reuse against Artifact Registry `:latest` tags, reducing typical application container builds from 11+ minutes down to 15–60 seconds.
+* **Why:**
+  - Monolithic builds re-downloaded and compiled heavy PyTorch and transformer weights on every submission, frequently hitting Cloud Build's default 600s timeout and blocking continuous deployment.
+* **How:**
+  - Created `src/base/Dockerfile`, updated root `cloudbuild.yaml` with pre-built base image steps and variable escaping, authored `CLOUD_BUILD_OPTIMIZATION_SPEC.md`, and validated builds.
+
+---
+
+## [v2.9.3] — 2026-12-03
+### 🐛 Mix Edition Canonical Key Normalization & Enrichment Pipeline BQ Type Mismatch Fix (PRs #18, #19)
+* **What:**
+  - **Canonical Album Key Normalization (`src/pipeline_v2/apple_music.py`, `src/pipeline_v2/sync.py`, `src/report_v2/pipeline_v2/sync.py`, `src/report_v2/services/bigquery.py`):**
+    - Added `"mix"` to the edition blacklist and adjusted parenthetical, bracket, and hyphen regular expression patterns across ingestion pipelines and BigQuery database services.
+    - Ensures that standard and mix album editions (e.g., `"Late Night Tales: Barry Can't Swim (LNT Mix)"`) correctly normalize to the same canonical album key for accurate scrobble aggregation and deduplication.
+  - **Enrichment Pipeline BQ Type Mismatch Fix (`src/pipeline_v2/enrich.py`):**
+    - Explicitly cast fields (`release_date`, `release_year`, `discogs_rating`, `discogs_votes`, `enrichment_quality_score`) to appropriate types (`STRING` or `FLOAT64`) in the staging subquery of the `MERGE` statement, resolving BigQuery `COALESCE` type mismatch errors during background batch enrichment.
+  - **Testing (`tests/test_canonical_dedup.py`):**
+    - Added unit test `test_compute_canonical_album_key_mix_editions` verifying correct normalization of mix edition album titles. Verified 174/174 unit tests passing.
+* **Why:**
+  - Mix editions were previously treated as distinct albums from standard editions during scrobble ingestion and playback history aggregation. Additionally, BigQuery merge queries on enrichment metadata encountered type mismatch errors when coalescing untyped JSON/DataFrame scalar outputs.
+* **How:**
+  - Updated edition normalization regex patterns, added explicit BQ casting in `enrich.py`, added unit tests, and verified 174/174 unit tests passing.
+
+---
+
+## [v2.9.2] — 2026-11-29
+### 🔧 APP-19 Vibe Engine Warm-Up Hardening & LLM Provider Secrets Runbook (PRs #14, #15)
+* **What:**
+  - **Thread-Safe Boot Warm-Up (`src/report_v2/app.py`, `src/report_v2/services/vibe_search.py`):**
+    - Hardened the boot-time vibe engine warm-up daemon thread (`app.py` → `warmup_vibe_engine()`) that shipped with APP-19 but was silently racy.
+    - `_get_transformer_model()` now uses double-checked locking so the warm-up thread and an early vibe request share one model load instead of racing duplicate `SentenceTransformer` initializations (~1–2s each, previously paid inside the user's first dig).
+    - Lazy-init path retained as the safety net; no behavior change when warm-up succeeds early.
+  - **Observability & Diagnostics:**
+    - Warm-up failures now surface as `WARNING` (previously logged at `DEBUG`, invisible in production).
+    - Successful warm-ups log their duration (`Vibe engine fully warmed up in Xms`).
+  - **Infrastructure Documentation (PR #14, `INFRASTRUCTURE_RUNBOOK.md`):**
+    - Documented APP-19 LLM provider secrets (Mistral/Gemini API keys), secret mounting, and provider switching for `spotify-dashboard-beta`.
+  - **Testing (`tests/test_vibe_warmup.py`):**
+    - New suite: 8-thread concurrent init loads the model exactly once; failure sentinel cached without re-attempts; warm-up invokes `_load_data_assets` + warm-up encode; failures logged as warnings.
+* **Why:**
+  - The first "Dig" after instance spin-up took >5s despite the boot warm-up shipping with APP-19: the warm-up thread and the first search could concurrently initialize the model without a lock, and failures were invisible in production logs.
+* **How:**
+  - Implemented double-checked locking in `vibe_search.py`, elevated warm-up logging, added `tests/test_vibe_warmup.py`, and verified 173/173 unit tests passing on branch `vibe/vibe-warmup-hardening-9fdf55` (PR #15).
+
+---
+
 ## [v2.9.1] — 2026-11-28
 ### 🤖 APP-19 LLM Vibe Digger Upgrade with Pluggable Mistral & Gemini Providers (PR #13)
 * **What:**

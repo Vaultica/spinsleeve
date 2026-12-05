@@ -171,7 +171,7 @@ Features are indexed with unique alphanumeric category codes. Prioritization and
 | **`APP-16`**    | ✅ ~~Semantic Liner Notes & Description Classification for Crate Digger Relevance~~                     | Core App            | 6–8 hours        | Completed (`v2.8.0`): Two-tier enrichment architecture, NLP classifier, raw tables, golden clustering, and backfill.                 |
 | **`APP-17`**    | ✅ ~~Unified Crate Workspace: Combined Saved Library, Unowned Crate & Crate Digger Mode~~               | Core App            | 6–8 hours        | Completed (`v2.8.3`): Consolidated Saved Vinyl & Streamed/Unowned crates, dynamic macro-genre filtering, unified 2-row control deck. |
 | **`APP-18`**    | ✅ ~~Zero-Shot Semantic Text Classification & Adaptive Taxonomy~~                                      | Core App            | 6–8 hours        | Completed (`v2.8.7`: `sentence-transformers/all-MiniLM-L6-v2` semantic classification in `classifier.py`, profiling reports).      |
-| **`APP-19`**    | ✅ ~~Natural Language "Vibe Digger" & Semantic Crate Discovery~~                                        | Core App            | 6–8 hours        | ✅ **Completed** (`v2.9.0`): Model 2 Multi-Intent Hybrid Ranker, in-memory flat vector matrix, gatefold record label imprints, unified crate navigation. |
+| **`APP-19`**    | ✅ ~~Natural Language "Vibe Digger" & Semantic Crate Discovery~~                                        | Core App            | 6–8 hours        | ✅ **Completed** (`v2.9.0`): Model 2 Multi-Intent Hybrid Ranker, in-memory flat vector matrix, gatefold record label imprints, unified crate navigation. Boot warm-up hardening (thread-safe model init, visible diagnostics) in `v2.9.2`. |
 | **`POLISH-01`** | ✅ ~~Harmonise "Heavy Rotation" Filter & Simplify Crate Digger~~                                        | Tactical Polish     | 2–3 hours        | Completed (`v2.2.1`)                                                                                                                 |
 | **`POLISH-02`** | ✅ ~~Library Explorer Heavy Rotation Initial Sort (Strict 30D on Load)~~                                | Tactical Polish     | 1 hour           | Completed (`v2.2.2`)                                                                                                                 |
 | **`POLISH-03`** | ✅ ~~Play Count Badge Refinement (Decimal Plays / Newly Added)~~                                        | Tactical Polish     | 1–2 hours        | Completed (`v2.2.2`)                                                                                                                 |
@@ -353,6 +353,17 @@ Features are indexed with unique alphanumeric category codes. Prioritization and
   3. **Parallel Collaboration & Testability:** Enables independent unit testing of services without spinning up the full Flask WSGI application server.
   4. **Faster Linters & Type Checkers:** Incremental type checking and linting (`ruff`, `mypy`) execute significantly faster on modularized files.
 * **Effort & Complexity:** ~4–6 hours (0.5 to 1 day) • **Complexity:** **Low–Medium**
+
+---
+
+#### `OPS-05`: ✅ ~~Cloud Build Optimization & Pre-Built Base Image Architecture~~ (`v2.9.4`)
+* **Problem:**  
+  Monolithic container builds for the web app (`src/report_v2`) and pipeline (`src/pipeline_v2`) previously installed heavy machine learning and numerical computing dependencies (`torch`, `sentence-transformers`, `pandas`, `numpy`) from scratch during every Cloud Build execution, regularly exceeding Cloud Build's default 600s timeout.
+* **Solution:**  
+  A two-tier architecture combining a **pre-built base image (`spotify-base`)** with **Artifact Registry Docker layer caching (`--cache-from`)** in a single root `cloudbuild.yaml`:
+  1. **Shared Base Image (`src/base/Dockerfile`):** Bundles Python 3.11-slim, PyTorch CPU wheel, Sentence-Transformers, Pandas, NumPy, and the pre-cached `all-MiniLM-L6-v2` embedding model.
+  2. **Root Orchestration (`cloudbuild.yaml`):** Implements conditional base building (`_BUILD_BASE=true`), strict layer caching, and variable escaping (`$$IMAGE`, `$$VERSION_TAG`, `$$SHORT_SHA`) for substitution safety.
+* **Status & Release:** ✅ **Completed** (`v2.9.4`) • **Effort & Complexity:** ~4 hours • **Complexity:** **Medium**
 
 ---
 

@@ -18,7 +18,9 @@ normalize_query, get_query_embedding, get_album_embedding, warmup_vibe_engine.
 import os
 import re
 import json
+import time
 import logging
+import threading
 from pathlib import Path
 from typing import List, Dict, Any, Tuple, Optional
 
@@ -34,6 +36,7 @@ _EMBEDDINGS_MATRIX: Optional[np.ndarray] = None
 _CATALOG_KEY_INDEX: Dict[str, int] = {}
 _CATALOG_METADATA: List[Dict[str, Any]] = []
 _TRANSFORMER_MODEL = None
+_MODEL_INIT_LOCK = threading.Lock()
 
 ICONIC_LABELS = {
     "blue note": "Blue Note",
@@ -103,16 +106,24 @@ def _load_data_assets():
 
 
 def _get_transformer_model():
-    """Lazily instantiates all-MiniLM-L6-v2 model with safe fallback."""
+    """Lazily instantiates all-MiniLM-L6-v2 model with safe fallback.
+
+    Double-checked locking: concurrent first callers (boot warm-up thread and an
+    early vibe request) share one load instead of racing duplicate loads.
+    """
     global _TRANSFORMER_MODEL
     if _TRANSFORMER_MODEL is None:
-        try:
-            from sentence_transformers import SentenceTransformer
-            _TRANSFORMER_MODEL = SentenceTransformer("all-MiniLM-L6-v2")
-            logger.info("Initialized in-memory SentenceTransformer('all-MiniLM-L6-v2') for Vibe Digger")
-        except Exception as e:
-            logger.warning("SentenceTransformer unavailable for Vibe Search (%s); using lexical fallback", e)
-            _TRANSFORMER_MODEL = False
+        with _MODEL_INIT_LOCK:
+            if _TRANSFORMER_MODEL is None:
+                try:
+                    from sentence_transformers import SentenceTransformer
+                    _started = time.monotonic()
+                    _TRANSFORMER_MODEL = SentenceTransformer("all-MiniLM-L6-v2")
+                    logger.info("Initialized in-memory SentenceTransformer('all-MiniLM-L6-v2') for Vibe Digger in %dms",
+                                int((time.monotonic() - _started) * 1000))
+                except Exception as e:
+                    logger.warning("SentenceTransformer unavailable for Vibe Search (%s); using lexical fallback", e)
+                    _TRANSFORMER_MODEL = False
     return _TRANSFORMER_MODEL
 
 
@@ -240,13 +251,15 @@ def extract_query_intent(query: str, catalog: Optional[List[Dict[str, Any]]] = N
 def warmup_vibe_engine():
     """Preloads embeddings and SentenceTransformer model so queries execute in <200ms."""
     try:
+        _started = time.monotonic()
         _load_data_assets()
         m = _get_transformer_model()
         if m and m is not False:
             m.encode(["warmup"], normalize_embeddings=True)
-            logger.info("SentenceTransformer model fully warmed up and compiled")
+            logger.info("Vibe engine fully warmed up in %dms (embeddings + model + compile)",
+                        int((time.monotonic() - _started) * 1000))
     except Exception as e:
-        logger.debug("Vibe engine warmup notice: %s", e)
+        logger.warning("Vibe engine warmup failed (first vibe search will lazy-init instead): %s", e)
 
 
 def fetch_candidate_pool(user_id: str, scope: str = "saved", horizon: str = "all_time") -> List[Dict[str, Any]]:

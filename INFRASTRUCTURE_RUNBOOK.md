@@ -261,9 +261,19 @@ SELECT * FROM `secret-compass-181513.spotify_v2.user_albums_features`;
 Serves all live production traffic for `https://spinsleeve.cc` (as well as `/beta/*` backward-compatible paths):
 ```bash
 # Build production multi-tenant container image
+# (builds BOTH spotify-dashboard-v2 and spotify-v2-pipeline with Docker layer caching,
+#  asynchronously; see CLOUD_BUILD_OPTIMIZATION_SPEC.md)
 CLOUDSDK_PYTHON=/Library/Frameworks/Python.framework/Versions/3.10/bin/python3 \
-  gcloud builds submit src/report_v2 \
-    --tag=europe-west2-docker.pkg.dev/secret-compass-181513/spotify-repo/spotify-dashboard-v2:latest
+  gcloud builds submit --config=cloudbuild.yaml . --async
+
+# One-time (and whenever src/base or core ML dependencies change): rebuild the
+# shared base image first, then run the command above
+CLOUDSDK_PYTHON=/Library/Frameworks/Python.framework/Versions/3.10/bin/python3 \
+  gcloud builds submit --config=cloudbuild.yaml . \
+    --substitutions=_BUILD_BASE=true --async
+
+# Monitor the async build
+gcloud builds list --filter="status=WORKING" --project=secret-compass-181513
 
 # Deploy to Cloud Run
 CLOUDSDK_PYTHON=/Library/Frameworks/Python.framework/Versions/3.10/bin/python3 \
@@ -355,9 +365,13 @@ Legacy single-user enrichment job targeting `spotify.album_enriched_metadata`. R
 Loops through all approved friends in Datastore, refreshes their individual tokens, and syncs tracks and saved albums into `spotify_v2`:
 ```bash
 # Build multi-tenant pipeline container (includes both sync.py and enrich.py)
+# (builds BOTH spotify-v2-pipeline and spotify-dashboard-v2 with Docker layer caching,
+#  asynchronously; see CLOUD_BUILD_OPTIMIZATION_SPEC.md)
 CLOUDSDK_PYTHON=/Library/Frameworks/Python.framework/Versions/3.10/bin/python3 \
-  gcloud builds submit src/pipeline_v2 \
-    --tag=europe-west2-docker.pkg.dev/secret-compass-181513/spotify-repo/spotify-v2-pipeline:latest
+  gcloud builds submit --config=cloudbuild.yaml . --async
+
+# Deploy a specific image version instead of :latest if rollback is needed
+# (every build also pushes a commit-SHA tag, e.g. spotify-v2-pipeline:<short-sha>)
 
 # Deploy Sync Job
 gcloud run jobs deploy spotify-v2-pipeline-job \
