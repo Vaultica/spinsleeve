@@ -107,7 +107,10 @@ class TestVibeDiscovery(unittest.TestCase):
                 "name": name,
                 "artists": [{"name": "Harold Budd"}],
                 "release_date": date,
-                "images": [{"url": "http://img"}]
+                "images": [{"url": "http://img"}],
+                "label": "All Saints",
+                "total_tracks": 9,
+                "genres": ["ambient"],
             }]}}
 
         sp_mock = MagicMock()
@@ -119,6 +122,12 @@ class TestVibeDiscovery(unittest.TestCase):
         self.assertEqual(payload["resolved_count"], 3)
         self.assertEqual(payload["results"][0]["album_id"], "spot_123")
         self.assertEqual(payload["results"][0]["artist_name"], "Harold Budd")
+        row = payload["results"][0]
+        self.assertEqual(row["album_artist_name"], "Harold Budd")
+        self.assertEqual(row["album_label"], "All Saints")
+        self.assertEqual(row["album_tracks_total"], 9)
+        self.assertEqual(row["album_genres"], ["ambient"])
+        self.assertTrue(row["is_discovery"])
         mock_ds_save.assert_called_once()
         mock_job_save.assert_called_once()
 

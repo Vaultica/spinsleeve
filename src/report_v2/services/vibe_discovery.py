@@ -349,14 +349,20 @@ def resolve_suggestions(suggestions: List[Dict[str, Any]], sp,
 
         seen_ids.add(album_id)
         images = hit.get("images") or []
+        artist_name = _safe_str((hit.get("artists") or [{}])[0].get("name"))
+        total_tracks = _safe_int(hit.get("total_tracks"), 0)
         resolved.append({
             "resolved_via": resolved_via,
             "album_id": album_id,
             "album_name": _safe_str(hit.get("name")),
-            "artist_name": _safe_str((hit.get("artists") or [{}])[0].get("name")),
+            "album_artist_name": artist_name,
+            "artist_name": artist_name,
             "release_year": hit_year,
             "album_image_url": images[0].get("url", "") if images else "",
             "album_url": f"https://open.spotify.com/album/{album_id}",
+            "album_label": _safe_str(hit.get("label")),
+            "album_tracks_total": total_tracks,
+            "album_genres": [g for g in (_safe_str(x) for x in (hit.get("genres") or [])) if g][:4],
             "llm_reason": s["reason"],
             "suggested": f"{s['artist']} - {s['album']}",
             "match_similarity": round(sim, 3),

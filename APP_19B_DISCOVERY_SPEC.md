@@ -43,10 +43,12 @@ hallucination by construction.
 2. A **"🔭 Dig Beyond the Crate"** button appears next to the Deep Rerank toggle.
 3. Click → intent banner shows `🔍 Hunting beyond your crate…` (see §6 for how this is
    usually instant via pre-warm).
-4. Results render in a distinct section below in-crate results (or replacing them, per
-   §7 toggle semantics), each card wearing a **🔎 Discovery** corner badge instead of a
-   play-count badge, with `llm_reason` as the fit line. *(§7.5 refines this into a
-   tiered, fold-optimized layout with a sectioned payload.)*
+4. Results render in a **collapsible section below the default dig results** (collapsed
+   by default; the 🔍 click expands it). Rows are **full album sleeve cards** — the same
+   presentation as crate results: full-bleed cover art, hover-scale, 30-second hover
+   audio preview, click → the full gatefold — each wearing a **🔍 Discovery** corner
+   badge instead of a play-count badge, with `llm_reason` as the fit line. *(Supersedes
+   the §7.5 tiered spotlight layout; see the §7.5 amendment note.)*
 5. Every card links out to Spotify (existing `album_url` behavior) and offers the
    existing **1-click save** (`POST /api/save-album`) — discovered albums arrive as real
    Spotify IDs, so the conversion loop works with zero new backend.
@@ -188,6 +190,12 @@ Pre-warm only when ALL hold:
 
 ## 7.5 Discovery Results UI Contract (tiers + sectioned payload)
 
+> **AMENDED (full-sleeve design):** the tiered spotlight layout below was superseded
+> during the app build. Discovery results render as ONE collapsible section of full
+> album sleeve cards below the default dig results (collapsed by default, expanded on
+> the 🔍 click); the flat `results` payload shape is the served contract. The text
+> below is retained for history only.
+>
 > Agreed during the prototype phase (`scripts/eval_vibe_discovery.py` session).
 > Refines §3/§7 for the vibe consoles; the flat `results` shape in §4.5 remains the
 > cache/storage form — this section defines the service-side reshape served to the UI.
@@ -254,18 +262,28 @@ Section semantics are a product decision and live in the service layer, not the 
   "Matches for …" presentation (spotlight may be empty).
 - Engine/cached/fallback chips live on the section header, not per-card.
 
-## 8. Gatefold for Discovery Results (three tiers)
+## 8. Gatefold for Discovery Results
 
-1. **v1 — Lite gatefold:** the modal renders from Spotify metadata (cover, artist,
-   release date, label, genres, tracklist via existing `/api/album/<id>/tracks`) plus an
-   LLM one-paragraph summary generated on first open and cached to Datastore
-   (`VibeDiscoveryNotes` kind, key = spotify album id, 30d TTL). Cards remain visually
-   distinct until enriched.
-2. **v1.5 — Lazy archival:** first lite-gatefold open enqueues a background enrichment
-   job (Discogs/Pitchfork/Wikipedia) into the existing pipeline; card shows
-   "archiving…" and the full gatefold on revisit.
-3. **Invariant:** never render the full gatefold chrome on an unenriched album — lite
-   mode is a distinct, intentional presentation.
+**AMENDED (full-sleeve design):** discovery results use the full album presentation
+end-to-end; the earlier "lite gatefold / never full chrome on unenriched albums"
+invariant is retired.
+
+1. **Full sleeve cards.** Discovered albums render exactly like crate sleeves (cover,
+   hover-scale, 30-second hover preview, gatefold on click), with a 🔍 Discovery corner
+   badge standing in for the play-count badge.
+2. **Full gatefold with 30s audio.** Clicking a card opens the standard gatefold modal:
+   cover, artist, label + track count (from the Spotify search hit), Side A/B tracklist
+   via the existing `/api/album/<id>/tracks`, and the 30-second iTunes preview player
+   via the existing `/api/preview`. Unenriched panels (scores, archival liner notes,
+   personnel) auto-hide as they already do for sparse crate albums.
+3. **LLM liner notes as the description fallback.** For discovery albums the
+   "Album Description" panel is filled by the one-paragraph LLM summary generated on
+   first open and cached to Datastore (`VibeDiscoveryNotes` kind, key = spotify album
+   id, 30d TTL) — served by `GET /api/crate/vibe-discovery/notes` — instead of the
+   "No archival liner notes found" placeholder.
+4. **v1.5 — Lazy archival (unchanged, future):** once a discovered album is saved into
+   the crate, normal APP-16 enrichment takes over and the gatefold gains its archival
+   panels on the next visit.
 
 ## 9. Fallback Chain (never fail, never empty)
 
