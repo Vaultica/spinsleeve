@@ -2,6 +2,8 @@
 
 Automatically loaded by Gemini CLI at session start. Defines non-negotiable architectural invariants, module boundaries, and active project state. Historical release notes live in `CHANGELOG.md`.
 
+`AGENTS.md` (ponytail lazy-senior-dev ruleset) also applies to every session and every agent working in this repo.
+
 ---
 
 ## 1. Project Overview & Environments
