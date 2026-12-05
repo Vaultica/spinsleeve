@@ -771,10 +771,10 @@
 
             if (is30d && a.album_plays_display_30d && a.album_plays_tooltip_30d) {
                 const colorClass = trackPlays > 0 ? 'text-amber-400 font-black' : 'text-gray-400 font-bold';
-                return `<div class="absolute top-2 right-2 bg-black/75 backdrop-blur-md rounded-lg px-2 py-0.5 border border-white/10 text-[10px] ${colorClass} select-none" title="${a.album_plays_tooltip_30d}">${a.album_plays_display_30d}</div>`;
+                return `<div class="absolute top-2 right-2 opacity-0 group-hover:opacity-100 transition-opacity duration-200 bg-black/75 backdrop-blur-md rounded-lg px-2 py-0.5 border border-white/10 text-[10px] ${colorClass} select-none" title="${a.album_plays_tooltip_30d}">${a.album_plays_display_30d}</div>`;
             } else if (!is30d && a.album_plays_display && a.album_plays_tooltip) {
                 const colorClass = trackPlays > 0 ? 'text-emerald-400 font-black' : 'text-gray-400 font-bold';
-                return `<div class="absolute top-2 right-2 bg-black/75 backdrop-blur-md rounded-lg px-2 py-0.5 border border-white/10 text-[10px] ${colorClass} select-none" title="${a.album_plays_tooltip}">${a.album_plays_display}</div>`;
+                return `<div class="absolute top-2 right-2 opacity-0 group-hover:opacity-100 transition-opacity duration-200 bg-black/75 backdrop-blur-md rounded-lg px-2 py-0.5 border border-white/10 text-[10px] ${colorClass} select-none" title="${a.album_plays_tooltip}">${a.album_plays_display}</div>`;
             }
 
             if (trackPlays === 0 && normSpins === 0) {
@@ -789,7 +789,7 @@
                 }
                 const label = isNew ? "✨ Newly Added" : "💤 Never Played";
                 const tooltip = isNew ? "Newly added album (0 plays)" : "Never played (0 plays)";
-                return `<div class="absolute top-2 right-2 bg-black/75 backdrop-blur-md rounded-lg px-2 py-0.5 border border-white/10 text-[10px] text-gray-400 font-bold select-none" title="${tooltip}">${label}</div>`;
+                return `<div class="absolute top-2 right-2 opacity-0 group-hover:opacity-100 transition-opacity duration-200 bg-black/75 backdrop-blur-md rounded-lg px-2 py-0.5 border border-white/10 text-[10px] text-gray-400 font-bold select-none" title="${tooltip}">${label}</div>`;
             }
 
             let decimalPlays = normSpins > 0 ? normSpins : trackPlays;
@@ -808,7 +808,7 @@
             const suffix = is30d ? ' (30D)' : '';
             const label = `🔥 ${dispVal} ${Number(dispVal) === 1 ? 'Play' + suffix : 'Plays' + suffix}`;
             const colorClass = trackPlays > 0 || normSpins > 0 ? (is30d ? 'text-amber-400 font-black' : 'text-emerald-400 font-black') : 'text-gray-400 font-bold';
-            return `<div class="absolute top-2 right-2 bg-black/75 backdrop-blur-md rounded-lg px-2 py-0.5 border border-white/10 text-[10px] ${colorClass} select-none" title="${tooltip}">${label}</div>`;
+            return `<div class="absolute top-2 right-2 opacity-0 group-hover:opacity-100 transition-opacity duration-200 bg-black/75 backdrop-blur-md rounded-lg px-2 py-0.5 border border-white/10 text-[10px] ${colorClass} select-none" title="${tooltip}">${label}</div>`;
         }
 
         function renderSpotlight(albums) {
@@ -889,7 +889,7 @@
                     <div class="aspect-square w-full rounded-2xl overflow-hidden bg-gray-900 border border-gray-800/80 sleeve-shadow transition duration-300 group-hover:scale-[1.03] group-hover:border-gray-700 relative">
                         <img src="${a.album_image_url}" alt="${a.album_name}" class="w-full h-full object-cover">
                         ${a.has_gatefold ? `
-                            <div class="absolute top-2 left-2 bg-black/75 backdrop-blur-md rounded-lg p-1.5 border border-white/10 shadow" title="12\" Gatefold Liner Notes Available">
+                            <div class="absolute top-2 left-2 opacity-0 group-hover:opacity-100 transition-opacity duration-200 bg-black/75 backdrop-blur-md rounded-lg p-1.5 border border-white/10 shadow" title="12\" Gatefold Liner Notes Available">
                                 {{ gatefold_icon | safe }}
                             </div>
                         ` : ''}
@@ -1060,7 +1060,7 @@
                              onclick='openDiscoveryAlbum(${idx})'>
                             <div class="aspect-square w-full rounded-2xl overflow-hidden bg-gray-900 border border-indigo-500/40 sleeve-shadow transition duration-300 group-hover:scale-[1.03] group-hover:border-indigo-500/70 relative">
                                 <img src="${r.album_image_url || '/static/images/default_cover.png'}" alt="${r.album_name}" class="w-full h-full object-cover">
-                                <div class="absolute top-2 left-2 bg-indigo-500/85 backdrop-blur-md rounded-lg px-1.5 py-1 border border-white/10 shadow text-[10px] font-bold text-white select-none" title="Discovered beyond your crate">🔍</div>
+                                <div class="absolute top-2 left-2 opacity-0 group-hover:opacity-100 transition-opacity duration-200 bg-indigo-500/85 backdrop-blur-md rounded-lg px-1.5 py-1 border border-white/10 shadow text-[10px] font-bold text-white select-none" title="Discovered beyond your crate">🔍</div>
                                 <div class="audio-pulse hidden absolute bottom-2 right-2 bg-black/80 backdrop-blur-md rounded-full px-2 py-1 flex items-end gap-0.5 h-4 border border-emerald-500/40">
                                     <span class="w-0.5 bg-emerald-400 wave-bar"></span>
                                     <span class="w-0.5 bg-emerald-400 wave-bar"></span>

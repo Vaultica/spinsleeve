@@ -789,10 +789,10 @@
 
             if (is30d && a.album_plays_display_30d && a.album_plays_tooltip_30d) {
                 const colorClass = trackPlays > 0 ? 'text-amber-400 font-black' : 'text-gray-400 font-bold';
-                return `<div class="absolute top-2 right-2 bg-black/75 backdrop-blur-md rounded-lg px-2 py-0.5 border border-white/10 text-[10px] ${colorClass} select-none" title="${a.album_plays_tooltip_30d}">${a.album_plays_display_30d}</div>`;
+                return `<div class="absolute top-2 right-2 opacity-0 group-hover:opacity-100 transition-opacity duration-200 bg-black/75 backdrop-blur-md rounded-lg px-2 py-0.5 border border-white/10 text-[10px] ${colorClass} select-none" title="${a.album_plays_tooltip_30d}">${a.album_plays_display_30d}</div>`;
             } else if (!is30d && a.album_plays_display && a.album_plays_tooltip) {
                 const colorClass = trackPlays > 0 ? 'text-emerald-400 font-black' : 'text-gray-400 font-bold';
-                return `<div class="absolute top-2 right-2 bg-black/75 backdrop-blur-md rounded-lg px-2 py-0.5 border border-white/10 text-[10px] ${colorClass} select-none" title="${a.album_plays_tooltip}">${a.album_plays_display}</div>`;
+                return `<div class="absolute top-2 right-2 opacity-0 group-hover:opacity-100 transition-opacity duration-200 bg-black/75 backdrop-blur-md rounded-lg px-2 py-0.5 border border-white/10 text-[10px] ${colorClass} select-none" title="${a.album_plays_tooltip}">${a.album_plays_display}</div>`;
             }
 
             if (trackPlays === 0 && normSpins === 0) {
@@ -807,7 +807,7 @@
                 }
                 const label = isNew ? "✨ Newly Added" : "💤 Never Played";
                 const tooltip = isNew ? "Newly added album (0 plays)" : "Never played (0 plays)";
-                return `<div class="absolute top-2 right-2 bg-black/75 backdrop-blur-md rounded-lg px-2 py-0.5 border border-white/10 text-[10px] text-gray-400 font-bold select-none" title="${tooltip}">${label}</div>`;
+                return `<div class="absolute top-2 right-2 opacity-0 group-hover:opacity-100 transition-opacity duration-200 bg-black/75 backdrop-blur-md rounded-lg px-2 py-0.5 border border-white/10 text-[10px] text-gray-400 font-bold select-none" title="${tooltip}">${label}</div>`;
             }
 
             let decimalPlays = normSpins > 0 ? normSpins : trackPlays;
@@ -826,13 +826,13 @@
             const suffix = is30d ? ' (30D)' : '';
             const label = `🔥 ${dispVal} ${Number(dispVal) === 1 ? 'Play' + suffix : 'Plays' + suffix}`;
             const colorClass = trackPlays > 0 || normSpins > 0 ? (is30d ? 'text-amber-400 font-black' : 'text-emerald-400 font-black') : 'text-gray-400 font-bold';
-            return `<div class="absolute top-2 right-2 bg-black/75 backdrop-blur-md rounded-lg px-2 py-0.5 border border-white/10 text-[10px] ${colorClass} select-none" title="${tooltip}">${label}</div>`;
+            return `<div class="absolute top-2 right-2 opacity-0 group-hover:opacity-100 transition-opacity duration-200 bg-black/75 backdrop-blur-md rounded-lg px-2 py-0.5 border border-white/10 text-[10px] ${colorClass} select-none" title="${tooltip}">${label}</div>`;
         }
 
         function getPlatformBadge(a) {
             if (a && a.platform === 'apple_music') {
                 return `
-                    <div class="absolute bottom-2 left-2 bg-black/85 backdrop-blur-md rounded-md px-1.5 py-0.5 border border-rose-500/40 text-[9px] font-bold text-rose-300 flex items-center gap-1 shadow select-none" title="Apple Music Library Record">
+                    <div class="absolute bottom-2 left-2 opacity-0 group-hover:opacity-100 transition-opacity duration-200 bg-black/85 backdrop-blur-md rounded-md px-1.5 py-0.5 border border-rose-500/40 text-[9px] font-bold text-rose-300 flex items-center gap-1 shadow select-none" title="Apple Music Library Record">
                         <svg class="w-2.5 h-2.5 fill-current" viewBox="0 0 170 170">
                             <path d="M150.37 130.25c-2.45 5.66-5.35 10.87-8.71 15.66-4.58 6.53-8.33 11.05-11.22 13.56-4.48 4.12-9.28 6.23-14.42 6.35-3.69 0-8.14-1.05-13.32-3.18-5.19-2.12-9.97-3.17-14.34-3.17-4.58 0-9.49 1.05-14.75 3.17-5.26 2.13-9.5 3.24-12.74 3.35-4.35.13-9.16-1.9-14.42-6.08-3.7-3.04-7.69-7.85-11.97-14.42-6.19-9.5-11.13-20.25-14.82-32.25-3.69-12-5.54-23.47-5.54-34.42 0-14.53 3.69-26.69 11.07-36.48 7.38-9.79 16.71-14.79 27.99-15 4.88 0 10.15 1.25 15.81 3.75 5.66 2.5 9.4 3.78 11.23 3.84 1.48 0 5.46-1.37 11.94-4.11 6.48-2.74 11.9-3.98 16.27-3.72 12.06.64 21.64 4.88 28.74 12.73-10.42 6.3-15.54 15-15.36 26.11.19 8.78 3.52 16.08 10 21.9 6.48 5.82 14.17 9.07 23.08 9.75-2.02 6.13-4.57 12.19-7.67 18.17M119.22 33.19c0-7.23 2.65-13.9 7.95-20.02 5.3-6.12 11.83-9.84 19.59-11.17.65 6.47-.94 12.83-4.77 19.08-3.83 6.25-9.61 10.59-17.34 13.02-.91-.3-1.63-.5-2.16-.6-2.18-.72-3.27-1.38-3.27-1.31"/>
                         </svg>
@@ -871,11 +871,11 @@
                             </div>
                         `}
 
-                        <div class="absolute top-2 left-2 bg-amber-500/20 text-amber-300 backdrop-blur-md rounded-lg px-2 py-0.5 border border-amber-500/30 text-[10px] font-bold select-none flex items-center gap-1 shadow">
+                        <div class="absolute top-2 left-2 opacity-0 group-hover:opacity-100 transition-opacity duration-200 bg-amber-500/20 text-amber-300 backdrop-blur-md rounded-lg px-2 py-0.5 border border-amber-500/30 text-[10px] font-bold select-none flex items-center gap-1 shadow">
                             ✨ Streamed
                         </div>
 
-                        <div class="absolute top-2 right-2 bg-black/75 backdrop-blur-md rounded-lg px-2 py-0.5 border border-white/10 text-[10px] text-amber-200 select-none">
+                        <div class="absolute top-2 right-2 opacity-0 group-hover:opacity-100 transition-opacity duration-200 bg-black/75 backdrop-blur-md rounded-lg px-2 py-0.5 border border-white/10 text-[10px] text-amber-200 select-none">
                             🔥 ${a.play_count} ${a.play_count === 1 ? 'Play' : 'Plays'}
                         </div>
 
@@ -1059,7 +1059,7 @@
                     <div class="aspect-square w-full rounded-2xl overflow-hidden bg-gray-900 border border-gray-800/80 sleeve-shadow transition duration-300 group-hover:scale-[1.03] group-hover:border-gray-700 relative">
                         <img src="${a.album_image_url}" alt="${a.album_name}" class="w-full h-full object-cover">
                         ${a.has_gatefold ? `
-                            <div class="absolute top-2 left-2 bg-black/75 backdrop-blur-md rounded-lg p-1.5 border border-white/10 shadow" title="12\" Gatefold Liner Notes Available">
+                            <div class="absolute top-2 left-2 opacity-0 group-hover:opacity-100 transition-opacity duration-200 bg-black/75 backdrop-blur-md rounded-lg p-1.5 border border-white/10 shadow" title="12\" Gatefold Liner Notes Available">
                                 {{ gatefold_icon | safe }}
                             </div>
                         ` : ''}
@@ -1977,7 +1977,7 @@
                     <div class="aspect-square w-full rounded-2xl overflow-hidden bg-gray-900 border border-gray-800/80 sleeve-shadow transition duration-300 group-hover:scale-[1.03] group-hover:border-gray-700 relative">
                         <img src="${a.album_image_url}" alt="${a.album_name}" class="w-full h-full object-cover">
                         ${a.has_gatefold ? `
-                            <div class="absolute top-2 left-2 bg-black/75 backdrop-blur-md rounded-lg p-1.5 border border-white/10 shadow" title="12\" Gatefold Liner Notes Available">
+                            <div class="absolute top-2 left-2 opacity-0 group-hover:opacity-100 transition-opacity duration-200 bg-black/75 backdrop-blur-md rounded-lg p-1.5 border border-white/10 shadow" title="12\" Gatefold Liner Notes Available">
                                 {{ gatefold_icon | safe }}
                             </div>
                         ` : ''}
@@ -2153,7 +2153,7 @@
                              onclick='openDiscoveryAlbum(${idx})'>
                             <div class="aspect-square w-full rounded-2xl overflow-hidden bg-gray-900 border border-indigo-500/40 sleeve-shadow transition duration-300 group-hover:scale-[1.03] group-hover:border-indigo-500/70 relative">
                                 <img src="${r.album_image_url || '/static/images/default_cover.png'}" alt="${r.album_name}" class="w-full h-full object-cover">
-                                <div class="absolute top-2 left-2 bg-indigo-500/85 backdrop-blur-md rounded-lg px-1.5 py-1 border border-white/10 shadow text-[10px] font-bold text-white select-none" title="Discovered beyond your crate">🔍</div>
+                                <div class="absolute top-2 left-2 opacity-0 group-hover:opacity-100 transition-opacity duration-200 bg-indigo-500/85 backdrop-blur-md rounded-lg px-1.5 py-1 border border-white/10 shadow text-[10px] font-bold text-white select-none" title="Discovered beyond your crate">🔍</div>
                                 <div class="audio-pulse hidden absolute bottom-2 right-2 bg-black/80 backdrop-blur-md rounded-full px-2 py-1 flex items-end gap-0.5 h-4 border border-emerald-500/40">
                                     <span class="w-0.5 bg-emerald-400 wave-bar"></span>
                                     <span class="w-0.5 bg-emerald-400 wave-bar"></span>
