@@ -553,6 +553,7 @@
     </div>
 
     <script>
+        fetch('/beta/api/crate/warm').catch(() => {});
         const TOP_BORROW = {{ top_borrow | tojson }};
         const PAL_CRATE = {{ pal_crate | tojson }};
 

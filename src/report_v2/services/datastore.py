@@ -25,8 +25,14 @@ _user_album_cache = {}
 _user_album_cache_time = {}
 
 
+_ds_client = None
+
+
 def get_datastore_client():
-    return datastore.Client(project=PROJECT_ID)
+    global _ds_client
+    if _ds_client is None:
+        _ds_client = datastore.Client(project=PROJECT_ID)
+    return _ds_client
 
 
 def invalidate_user_catalog_cache(user_id):

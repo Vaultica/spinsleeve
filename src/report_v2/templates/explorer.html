@@ -666,6 +666,7 @@
     </div>
 
     <script>
+        fetch('/beta/api/crate/warm').catch(() => {});
         const ALL_ALBUMS = ({{ albums | tojson }}).filter(a => {
             const aid = (a.album_id || '');
             return !aid.startsWith('am_mock_') && !aid.startsWith('mock_') && !a.is_mock;

@@ -6,14 +6,15 @@ Unowned Crate ("You Should Save These") API, and 1-click album saving (`/api/sav
 """
 import datetime
 import logging
+import threading
 import urllib.parse
 import requests
 from flask import Blueprint, render_template, request, jsonify, session
 import spotipy
-from google.cloud import bigquery
 
 from app_config import PROJECT_ID, DATASET_V2, ICON_A_SVG, ICON_GATEFOLD_SVG, logger
 from routes.auth import login_required
+from services.bigquery import get_bigquery_client
 from services.datastore import get_datastore_client
 from services.spotify import get_token_for_user
 from services.catalog import safe_int
@@ -130,7 +131,7 @@ def api_save_album():
 
         sp.current_user_saved_albums_add(albums=[album_id])
 
-        client = bigquery.Client(project=PROJECT_ID)
+        client = get_bigquery_client()
         album_meta = sp.album(album_id)
         image_url = album_meta["images"][0]["url"] if album_meta.get("images") else ""
         artists = album_meta.get("artists", [])
@@ -179,6 +180,30 @@ def api_save_album():
     except Exception as e:
         logger.error("Error saving album %s: %s", album_id, e, exc_info=True)
         return jsonify({"status": "error", "message": str(e)}), 500
+
+
+@crate_bp.route("/api/crate/warm")
+@crate_bp.route("/beta/api/crate/warm")
+@login_required
+def api_crate_warm():
+    """Fire-and-forget cache warmup fired on app open: primes the user catalog
+    (in-process + Datastore chain) and the vibe engine so the first dig is not cold."""
+    user_id = session.get("user_id")
+
+    def _warm():
+        try:
+            from services.catalog import fetch_user_album_data
+            fetch_user_album_data(user_id)
+        except Exception as e:
+            logger.debug("[%s] Warmup catalog fetch skipped: %s", user_id, e)
+        try:
+            from services.vibe_search import warmup_vibe_engine
+            warmup_vibe_engine()
+        except Exception as e:
+            logger.debug("[%s] Warmup vibe engine skipped: %s", user_id, e)
+
+    threading.Thread(target=_warm, name="crate-warmup", daemon=True).start()
+    return jsonify({"status": "warming"})
 
 
 @crate_bp.route("/api/crate/vibe-search")
