@@ -471,13 +471,14 @@ class TestVibeCacheBehavior(unittest.TestCase):
     def tearDown(self):
         vibe_llm._MEMORY_CACHE.clear()
 
+    @patch("services.vibe_discovery.maybe_prewarm_discovery")
     @patch("services.datastore.save_vibe_search_to_datastore")
     @patch("services.datastore.get_vibe_search_from_datastore", return_value=None)
     @patch("services.vibe_llm.requests.post")
     @patch("services.catalog.fetch_unowned_album_data", return_value=[])
     @patch("services.catalog.fetch_user_album_data")
     def test_memory_cache_hit_skips_llm(self, mock_fetch, mock_unowned, mock_post,
-                                        mock_ds_get, mock_ds_save):
+                                        mock_ds_get, mock_ds_save, mock_prewarm):
         mock_fetch.return_value = {"albums": MOCK_ALBUMS}
         resp = MagicMock(status_code=200)
         resp.json.return_value = {"choices": [{"message": {"content": COMPILER_JSON}}]}
@@ -604,8 +605,9 @@ class TestVibeCacheBehavior(unittest.TestCase):
         invalidate_user_catalog_cache("u1")
 
         mock_ds.delete.assert_called_once()
-        mock_ds.delete_multi.assert_called_once()
-        deleted = mock_ds.delete_multi.call_args.args[0]
+        # VibeSearchCache purge + VibeDiscoveryJob purge (APP-19B)
+        self.assertEqual(mock_ds.delete_multi.call_count, 2)
+        deleted = mock_ds.delete_multi.call_args_list[0].args[0]
         self.assertEqual(deleted, [entity.key])
 
 

@@ -3,8 +3,10 @@ SpinSleeve V2 Cloud Datastore Service Module (`services/datastore.py`)
 --------------------------------------------------------------------
 Manages Cloud Datastore client connections and gzipped document store caching
 for user catalogs (`UserCatalogCache`), pal compatibility (`PalCompatibilityCache`),
-listening telemetry (`UserAnalyticsCache`), and normalized Vibe Digger LLM responses
-(`VibeSearchCache`, APP-19 LLM upgrade).
+listening telemetry (`UserAnalyticsCache`), normalized Vibe Digger LLM responses
+(`VibeSearchCache`, APP-19 LLM upgrade), out-of-crate discovery job records
+(`VibeDiscoveryJob`, APP-19B), and lite gatefold discovery notes (`VibeDiscoveryNotes`,
+APP-19B).
 """
 import time
 import json
@@ -16,13 +18,21 @@ from app_config import PROJECT_ID, logger
 
 DATASTORE_CACHE_TTL = 86400  # 24 hours
 VIBE_SEARCH_CACHE_TTL = 21600  # 6 hours (APP-19 LLM Vibe Digger responses)
+VIBE_DISCOVERY_JOB_TTL = 21600  # 6 hours (APP-19B discovery job records)
+VIBE_DISCOVERY_NOTES_TTL = 2592000  # 30 days (APP-19B lite gatefold notes)
 
 _user_album_cache = {}
 _user_album_cache_time = {}
 
 
+_ds_client = None
+
+
 def get_datastore_client():
-    return datastore.Client(project=PROJECT_ID)
+    global _ds_client
+    if _ds_client is None:
+        _ds_client = datastore.Client(project=PROJECT_ID)
+    return _ds_client
 
 
 def invalidate_user_catalog_cache(user_id):
@@ -169,7 +179,7 @@ def save_vibe_search_to_datastore(user_id, cache_key_name, payload):
 
 
 def invalidate_vibe_search_cache(user_id):
-    """Deletes all cached Vibe Digger responses for a user when their library mutates (APP-19)."""
+    """Deletes all cached Vibe Digger responses and discovery jobs for a user when their library mutates (APP-19/APP-19B)."""
     try:
         ds_client = get_datastore_client()
         query = ds_client.query(kind="VibeSearchCache")
@@ -179,6 +189,97 @@ def invalidate_vibe_search_cache(user_id):
             logger.info("[%s] Invalidated %d Datastore VibeSearchCache entities.", user_id, len(keys_to_delete))
     except Exception as e:
         logger.warning("[%s] Failed to invalidate VibeSearchCache: %s", user_id, e)
+    try:
+        ds_client = get_datastore_client()
+        query = ds_client.query(kind="VibeDiscoveryJob")
+        job_keys = [e.key for e in query.fetch() if e.key.name and e.key.name.startswith(f"{user_id}::")]
+        if job_keys:
+            ds_client.delete_multi(job_keys)
+            logger.info("[%s] Invalidated %d Datastore VibeDiscoveryJob entities.", user_id, len(job_keys))
+    except Exception as e:
+        logger.warning("[%s] Failed to invalidate VibeDiscoveryJob records: %s", user_id, e)
+
+
+def get_vibe_discovery_job(user_id, job_key_name):
+    """Retrieves an APP-19B discovery job record; returns None when absent or expired."""
+    try:
+        ds_client = get_datastore_client()
+        key = ds_client.key("VibeDiscoveryJob", job_key_name)
+        entity = ds_client.get(key)
+        if not entity:
+            return None
+        updated_at = entity.get("updated_at")
+        if updated_at:
+            age = time.time() - updated_at.timestamp() if hasattr(updated_at, "timestamp") else 0
+            if age > VIBE_DISCOVERY_JOB_TTL:
+                return None
+        status = str(entity.get("status") or "")
+        record = {"status": status, "created_ts": entity.get("created_ts")}
+        if status == "done":
+            raw_bytes = entity.get("compressed_payload")
+            if not raw_bytes:
+                return None
+            record["payload"] = json.loads(gzip.decompress(raw_bytes).decode("utf-8"))
+        elif status == "failed":
+            record["error"] = str(entity.get("error") or "")
+        return record
+    except Exception as e:
+        logger.warning("[%s] Failed to read vibe discovery job from Datastore: %s", user_id, e)
+        return None
+
+
+def save_vibe_discovery_job(user_id, job_key_name, status, payload=None, error=None):
+    """Writes an APP-19B discovery job record (pending/done/failed); payload gzipped on done."""
+    try:
+        ds_client = get_datastore_client()
+        key = ds_client.key("VibeDiscoveryJob", job_key_name)
+        entity = datastore.Entity(key=key, exclude_from_indexes=["compressed_payload"])
+        now = datetime.datetime.now(datetime.timezone.utc)
+        entity["status"] = status
+        entity["created_ts"] = now
+        entity["updated_at"] = now
+        if status == "done" and payload is not None:
+            raw_json = json.dumps(payload)
+            entity["compressed_payload"] = gzip.compress(raw_json.encode("utf-8"))
+        if status == "failed" and error:
+            entity["error"] = str(error)[:300]
+        ds_client.put(entity)
+        logger.info("[%s] Saved vibe discovery job (key=%s, status=%s)", user_id, job_key_name, status)
+    except Exception as e:
+        logger.warning("[%s] Failed to save vibe discovery job to Datastore: %s", user_id, e)
+
+
+def get_vibe_discovery_notes(album_id):
+    """Retrieves cached lite gatefold notes for a discovered album (APP-19B, 30d TTL)."""
+    try:
+        ds_client = get_datastore_client()
+        key = ds_client.key("VibeDiscoveryNotes", str(album_id))
+        entity = ds_client.get(key)
+        if not entity:
+            return None
+        updated_at = entity.get("updated_at")
+        if updated_at:
+            age = time.time() - updated_at.timestamp() if hasattr(updated_at, "timestamp") else 0
+            if age > VIBE_DISCOVERY_NOTES_TTL:
+                return None
+        return str(entity.get("notes") or "") or None
+    except Exception as e:
+        logger.warning("Failed to read vibe discovery notes from Datastore: %s", e)
+        return None
+
+
+def save_vibe_discovery_notes(album_id, notes):
+    """Stores lite gatefold notes for a discovered album (APP-19B, 30d TTL)."""
+    try:
+        ds_client = get_datastore_client()
+        key = ds_client.key("VibeDiscoveryNotes", str(album_id))
+        entity = datastore.Entity(key=key)
+        entity["notes"] = str(notes)[:2000]
+        entity["updated_at"] = datetime.datetime.now(datetime.timezone.utc)
+        ds_client.put(entity)
+        logger.info("Saved vibe discovery notes to Datastore (album_id=%s)", album_id)
+    except Exception as e:
+        logger.warning("Failed to save vibe discovery notes to Datastore: %s", e)
 
 
 def get_pal_compatibility_from_datastore(current_user_id, pal_id, horizon):

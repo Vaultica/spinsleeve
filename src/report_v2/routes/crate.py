@@ -6,14 +6,15 @@ Unowned Crate ("You Should Save These") API, and 1-click album saving (`/api/sav
 """
 import datetime
 import logging
+import threading
 import urllib.parse
 import requests
 from flask import Blueprint, render_template, request, jsonify, session
 import spotipy
-from google.cloud import bigquery
 
 from app_config import PROJECT_ID, DATASET_V2, ICON_A_SVG, ICON_GATEFOLD_SVG, logger
 from routes.auth import login_required
+from services.bigquery import get_bigquery_client
 from services.datastore import get_datastore_client
 from services.spotify import get_token_for_user
 from services.catalog import safe_int
@@ -130,7 +131,7 @@ def api_save_album():
 
         sp.current_user_saved_albums_add(albums=[album_id])
 
-        client = bigquery.Client(project=PROJECT_ID)
+        client = get_bigquery_client()
         album_meta = sp.album(album_id)
         image_url = album_meta["images"][0]["url"] if album_meta.get("images") else ""
         artists = album_meta.get("artists", [])
@@ -181,6 +182,30 @@ def api_save_album():
         return jsonify({"status": "error", "message": str(e)}), 500
 
 
+@crate_bp.route("/api/crate/warm")
+@crate_bp.route("/beta/api/crate/warm")
+@login_required
+def api_crate_warm():
+    """Fire-and-forget cache warmup fired on app open: primes the user catalog
+    (in-process + Datastore chain) and the vibe engine so the first dig is not cold."""
+    user_id = session.get("user_id")
+
+    def _warm():
+        try:
+            from services.catalog import fetch_user_album_data
+            fetch_user_album_data(user_id)
+        except Exception as e:
+            logger.debug("[%s] Warmup catalog fetch skipped: %s", user_id, e)
+        try:
+            from services.vibe_search import warmup_vibe_engine
+            warmup_vibe_engine()
+        except Exception as e:
+            logger.debug("[%s] Warmup vibe engine skipped: %s", user_id, e)
+
+    threading.Thread(target=_warm, name="crate-warmup", daemon=True).start()
+    return jsonify({"status": "warming"})
+
+
 @crate_bp.route("/api/crate/vibe-search")
 @crate_bp.route("/beta/api/crate/vibe-search")
 @login_required
@@ -208,6 +233,48 @@ def api_vibe_search():
         provider=provider, mode=mode, top_k=limit
     )
     return jsonify(payload)
+
+
+@crate_bp.route("/api/crate/vibe-discovery")
+@crate_bp.route("/beta/api/crate/vibe-discovery")
+@login_required
+def api_vibe_discovery():
+    """Out-of-crate Vibe Discovery search ('Beyond the Crate' 🔭, APP-19B).
+
+    Thin route: 200 with payload, or 202 {job_id} while a pre-warm job is in flight (client polls <= 8s).
+    """
+    user_id = session.get("user_id")
+    query = request.args.get("q", "").strip()
+    if not query:
+        return jsonify({"query": "", "results_count": 0, "results": []})
+
+    limit = min(safe_int(request.args.get("limit", 12), 12), 20)
+    provider = request.args.get("provider", "auto")
+    rerank = safe_int(request.args.get("rerank", 0), 0)
+
+    from services.vibe_discovery import vibe_discovery_search
+    payload = vibe_discovery_search(user_id, query, provider=provider, rerank=rerank, limit=limit)
+    if payload.get("pending"):
+        return jsonify(payload), 202
+    return jsonify(payload)
+
+
+@crate_bp.route("/api/crate/vibe-discovery/notes")
+@crate_bp.route("/beta/api/crate/vibe-discovery/notes")
+@login_required
+def api_vibe_discovery_notes():
+    """Lite gatefold LLM notes for a discovered album (APP-19B section 8 v1); cached 30d in Datastore."""
+    user_id = session.get("user_id")
+    album_id = request.args.get("album_id", "").strip()
+    if not album_id:
+        return jsonify({"album_id": "", "notes": None})
+
+    album_name = request.args.get("album_name", "").strip()
+    artist_name = request.args.get("artist_name", "").strip()
+    provider = request.args.get("provider", "auto")
+
+    from services.vibe_discovery import get_discovery_notes
+    return jsonify(get_discovery_notes(album_id, album_name, artist_name, provider=provider))
 
 
 @crate_bp.route("/")

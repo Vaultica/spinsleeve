@@ -9,8 +9,14 @@ from google.cloud import bigquery
 from app_config import PROJECT_ID, DATASET_V2, PLAYBACK_HISTORY_TABLE, logger
 
 
+_bq_client = None
+
+
 def get_bigquery_client():
-    return bigquery.Client(project=PROJECT_ID)
+    global _bq_client
+    if _bq_client is None:
+        _bq_client = bigquery.Client(project=PROJECT_ID)
+    return _bq_client
 
 
 def rematerialize_user_albums_features(bq_client):
