@@ -296,11 +296,11 @@
                         <div class="aspect-square w-full rounded-xl overflow-hidden bg-gray-900 border border-gray-800/80 mb-3 sleeve-shadow relative">
                             <img src="{{ a.album_image_url }}" alt="{{ a.album_name }}" class="w-full h-full object-cover group-hover:scale-105 transition duration-300">
                             {% if a.has_gatefold %}
-                            <div class="absolute top-2 left-2 bg-black/75 backdrop-blur-md rounded-lg p-1.5 border border-white/10" title="12&quot; Gatefold Liner Notes Available">
+                            <div class="absolute top-2 left-2 opacity-0 group-hover:opacity-100 transition-opacity duration-200 bg-black/75 backdrop-blur-md rounded-lg p-1.5 border border-white/10" title="12&quot; Gatefold Liner Notes Available">
                                 {{ gatefold_icon | safe }}
                             </div>
                             {% endif %}
-                            <div class="absolute top-2 right-2 bg-black/75 backdrop-blur-md rounded-lg px-2 py-0.5 border border-white/10 text-[10px] font-black {% if (a.active_track_plays or a.album_track_plays or 0) > 0 %}text-amber-400{% else %}text-gray-400 font-bold{% endif %} select-none"
+                            <div class="absolute top-2 right-2 opacity-0 group-hover:opacity-100 transition-opacity duration-200 bg-black/75 backdrop-blur-md rounded-lg px-2 py-0.5 border border-white/10 text-[10px] font-black {% if (a.active_track_plays or a.album_track_plays or 0) > 0 %}text-amber-400{% else %}text-gray-400 font-bold{% endif %} select-none"
                                  title="{{ a.active_plays_tooltip or a.album_plays_tooltip or ('Total track plays: ' ~ (a.album_track_plays | default(0))) }}">
                                 {{ a.active_plays_display or a.album_plays_display or ('🔥 ' ~ (a.album_normalized_plays | default(0)) ~ ' Plays') }}
                             </div>
@@ -348,20 +348,20 @@
                     <div class="aspect-square w-full rounded-2xl overflow-hidden bg-gray-900 border border-gray-800/80 sleeve-shadow transition duration-300 group-hover:scale-[1.03] group-hover:border-gray-700 relative">
                         <img src="{{ a.album_image_url }}" alt="{{ a.album_name }}" class="w-full h-full object-cover">
                         {% if a.has_gatefold %}
-                        <div class="absolute top-2 left-2 bg-black/75 backdrop-blur-md rounded-lg p-1.5 border border-white/10 shadow" title="12&quot; Gatefold Liner Notes Available">
+                        <div class="absolute top-2 left-2 opacity-0 group-hover:opacity-100 transition-opacity duration-200 bg-black/75 backdrop-blur-md rounded-lg p-1.5 border border-white/10 shadow" title="12&quot; Gatefold Liner Notes Available">
                             {{ gatefold_icon | safe }}
                         </div>
                         {% endif %}
                         {% if a.current_user_owns %}
-                        <div class="absolute top-2 right-2 bg-emerald-500/80 backdrop-blur-md rounded-lg px-2 py-0.5 border border-emerald-400 text-[10px] font-black text-black" title="You both own this record!">
+                        <div class="absolute top-2 right-2 opacity-0 group-hover:opacity-100 transition-opacity duration-200 bg-emerald-500/80 backdrop-blur-md rounded-lg px-2 py-0.5 border border-emerald-400 text-[10px] font-black text-black" title="You both own this record!">
                             🤝 Both Own
                         </div>
-                        <div class="absolute bottom-2 left-2 bg-black/75 backdrop-blur-md rounded-lg px-2 py-0.5 border border-white/10 text-[10px] font-black {% if (a.album_track_plays or 0) > 0 %}text-emerald-400{% else %}text-gray-400 font-bold{% endif %} select-none"
+                        <div class="absolute bottom-2 left-2 opacity-0 group-hover:opacity-100 transition-opacity duration-200 bg-black/75 backdrop-blur-md rounded-lg px-2 py-0.5 border border-white/10 text-[10px] font-black {% if (a.album_track_plays or 0) > 0 %}text-emerald-400{% else %}text-gray-400 font-bold{% endif %} select-none"
                              title="{{ a.album_plays_tooltip or ('Total track plays: ' ~ (a.album_track_plays | default(0))) }}">
                             {{ a.album_plays_display or ('🔥 ' ~ (a.album_normalized_plays | default(0)) ~ ' Plays') }}
                         </div>
                         {% else %}
-                        <div class="absolute top-2 right-2 bg-black/75 backdrop-blur-md rounded-lg px-2 py-0.5 border border-white/10 text-[10px] font-black {% if (a.album_track_plays or 0) > 0 %}text-emerald-400{% else %}text-gray-400 font-bold{% endif %} select-none"
+                        <div class="absolute top-2 right-2 opacity-0 group-hover:opacity-100 transition-opacity duration-200 bg-black/75 backdrop-blur-md rounded-lg px-2 py-0.5 border border-white/10 text-[10px] font-black {% if (a.album_track_plays or 0) > 0 %}text-emerald-400{% else %}text-gray-400 font-bold{% endif %} select-none"
                              title="{{ a.album_plays_tooltip or ('Total track plays: ' ~ (a.album_track_plays | default(0))) }}">
                             {{ a.album_plays_display or ('🔥 ' ~ (a.album_normalized_plays | default(0)) ~ ' Plays') }}
                         </div>

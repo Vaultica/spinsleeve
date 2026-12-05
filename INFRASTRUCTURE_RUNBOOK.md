@@ -337,6 +337,16 @@ Notes:
   searches show `· cached`.
 - Successful LLM responses are cached to the Datastore kind `VibeSearchCache`
   (6h TTL, gzipped); `invalidate_user_catalog_cache()` purges it per user.
+- APP-19B "Dig Beyond the Crate" discovery shares the provider secrets and
+  `VIBE_LLM_TIMEOUT` clamp. Optional overrides (all have safe defaults):
+  `VIBE_DISCOVERY_PREWARM` (`1`), `VIBE_DISCOVERY_PREWARM_DAILY_CAP` (`400`),
+  `VIBE_DISCOVERY_MAX_SUGGESTIONS` (`15`), `VIBE_DISCOVERY_MAX_RESOLVED` (`12`),
+  `VIBE_DISCOVERY_MATCH_THRESHOLD` (`0.60`), `VIBE_DISCOVERY_LLM_TIMEOUT`
+  (explicit recall timeout override; unset = shared `VIBE_LLM_TIMEOUT` clamp).
+  New Datastore kinds: `VibeDiscoveryJob` (6h TTL) and `VibeDiscoveryNotes` (30d TTL),
+  both purged per user by `invalidate_vibe_search_cache()` / catalog invalidation.
+  Verify a prod click logs `Vibe discovery (<provider>) pre-warm done` or
+  `served from Datastore cache`, and watch for `Vibe discovery pre-warm thread failed`.
 
 ### Legacy Service: `spotify-dashboard-service` (V1 Single-User - Deprecated)
 Retained for disaster recovery rollback. All public traffic has been flipped to `spotify-dashboard-beta` via Firebase Hosting.

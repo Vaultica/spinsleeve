@@ -82,6 +82,18 @@ Prompt kit (compare toggle off vs on per prompt; run each twice to verify the ca
 
 Pass criteria: rerank beats compiler/heuristic on negation, instrument-specificity, and label-knowledge prompts without regressing on label/era prompts; zero fallbacks on compiler; rerank timeout rate acceptable with `VIBE_LLM_TIMEOUT=4`.
 
+### 🔍 Dig Beyond the Crate (APP-19B Vibe Discovery)
+- [ ] **Button Gating:** Run a vibe search in Library Explorer or Crate Digger; verify the **🔍 Dig Beyond the Crate** button appears next to the Deep Rerank toggle and works on both consoles.
+- [ ] **Collapsible Section:** After digging, verify the **🔍 Beyond the Crate** header row appears *below the default dig results*, **collapsed by default** with an album-count badge once results land. Clicking the header toggles the row open/closed with the chevron rotating.
+- [ ] **Full Sleeve Cards:** Expand the section. Discovered albums render as full sleeve cards — same presentation as crate results (full-bleed cover, hover-scale, sleeve shadow) — each wearing the 🔍 Discovery corner badge instead of a play-count badge, with the `llm_reason` fit line under the artist.
+- [ ] **Hover 30s Preview:** Hover a discovery sleeve; verify the needle-drop 30-second audio snippet plays with the audio-pulse indicator, identical to crate cards.
+- [ ] **Full Gatefold with 30s Audio:** Click a discovery sleeve. The standard gatefold modal opens: cover, artist, label + track count, Side A/B tracklist, and the 30-second preview player. Sparse archival panels (scores/personnel) stay hidden. Meta line shows "🔍 Beyond the Crate" instead of play counts.
+- [ ] **LLM Liner Notes Fallback:** In the discovery gatefold, the Album Description panel first shows "Writing liner notes…", then the one-paragraph LLM summary. Reopen the same album: notes load instantly from the 30d `VibeDiscoveryNotes` cache.
+- [ ] **Pre-warm / Polling:** Click discovery immediately after a fresh vibe search. If the backend pre-warm is still running, verify the `🔍 Hunting beyond your crate…` banner shows and the UI polls (up to ~8s) before rendering results or the still-digging message.
+- [ ] **1-Click Save:** Click **Save to Library** on a discovered album; verify it saves via the existing save flow and the library refreshes.
+- [ ] **Empty State:** Try an ungroundable phrasing; verify *"Couldn't ground enough real albums for this vibe — try a different phrasing."* and that no ungrounded suggestion ever renders.
+- [ ] **Fallback Chip:** With LLM keys removed (or provider down), verify the `🔍 Discovery unavailable — showing crate matches` chip appears and in-crate results remain visible.
+
 ### 📊 Telemetry & Analytics (`/analytics`)
 - [ ] **Listening Clock Heatmap:** Confirm the listening clock heatmap renders correctly.
 - [ ] **Timeframes:** Switch between dynamic date ranges (7d, 30d, This Year, All-Time) and verify listening telemetry updates.

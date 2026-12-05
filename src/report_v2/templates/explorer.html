@@ -335,6 +335,9 @@
                         <input type="checkbox" id="vibeRerankToggle" class="accent-emerald-500 h-3.5 w-3.5 cursor-pointer">
                         <span class="text-gray-400 text-[10px] font-semibold">⚡ Deep Rerank</span>
                     </label>
+                    <button type="button" onclick="executeVibeDiscovery()" id="vibeDiscoveryBtn" class="flex items-center gap-1 px-3 py-1 rounded-full bg-indigo-500/20 hover:bg-indigo-500/30 text-indigo-300 border border-indigo-500/40 transition text-[11px] font-bold shadow-sm" title="Hunt for real Spotify albums beyond your current crate matching this vibe">
+                        <span>🔭 Dig Beyond the Crate</span>
+                    </button>
                 </div>
 
                 <!-- Active Intent Banner -->
@@ -343,6 +346,23 @@
                     <button type="button" onclick="clearVibeSearch()" class="text-[11px] text-gray-400 hover:text-white underline ml-2 shrink-0">Reset to Full Crate</button>
                 </div>
             </div>
+
+                    <!-- Discovery Results Section (APP-19B) — collapsible, full sleeve cards, below the default dig results -->
+        <div id="discoverySection" class="hidden mb-10">
+            <button type="button" onclick="toggleDiscoverySection()" class="w-full flex items-center justify-between gap-3 px-4 py-3 rounded-2xl bg-black/40 border border-indigo-500/30 hover:border-indigo-500/60 transition">
+                <div class="flex items-center gap-2 min-w-0">
+                    <h3 class="text-sm font-black text-white flex items-center gap-2 shrink-0">
+                        <span>🔍 Beyond the Crate</span>
+                        <span id="discoveryCountBadge" class="hidden text-[10px] font-mono font-bold px-2 py-0.5 rounded-full bg-indigo-500/20 text-indigo-300 border border-indigo-500/30"></span>
+                    </h3>
+                    <p id="discoverySubtext" class="text-xs text-gray-400 truncate">Real Spotify albums discovered from LLM world knowledge and catalog grounding</p>
+                </div>
+                <span id="discoveryChevron" class="text-gray-400 text-xs transition-transform shrink-0">▼</span>
+            </button>
+            <div id="discoveryBody" class="hidden pt-5">
+                <div id="discoveryContainer" class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6 gap-5"></div>
+            </div>
+        </div>
 
             <!-- Spotlight Section (Top 3 Curated Picks) -->
             <div class="mb-8">
@@ -769,10 +789,10 @@
 
             if (is30d && a.album_plays_display_30d && a.album_plays_tooltip_30d) {
                 const colorClass = trackPlays > 0 ? 'text-amber-400 font-black' : 'text-gray-400 font-bold';
-                return `<div class="absolute top-2 right-2 bg-black/75 backdrop-blur-md rounded-lg px-2 py-0.5 border border-white/10 text-[10px] ${colorClass} select-none" title="${a.album_plays_tooltip_30d}">${a.album_plays_display_30d}</div>`;
+                return `<div class="absolute top-2 right-2 opacity-0 group-hover:opacity-100 transition-opacity duration-200 bg-black/75 backdrop-blur-md rounded-lg px-2 py-0.5 border border-white/10 text-[10px] ${colorClass} select-none" title="${a.album_plays_tooltip_30d}">${a.album_plays_display_30d}</div>`;
             } else if (!is30d && a.album_plays_display && a.album_plays_tooltip) {
                 const colorClass = trackPlays > 0 ? 'text-emerald-400 font-black' : 'text-gray-400 font-bold';
-                return `<div class="absolute top-2 right-2 bg-black/75 backdrop-blur-md rounded-lg px-2 py-0.5 border border-white/10 text-[10px] ${colorClass} select-none" title="${a.album_plays_tooltip}">${a.album_plays_display}</div>`;
+                return `<div class="absolute top-2 right-2 opacity-0 group-hover:opacity-100 transition-opacity duration-200 bg-black/75 backdrop-blur-md rounded-lg px-2 py-0.5 border border-white/10 text-[10px] ${colorClass} select-none" title="${a.album_plays_tooltip}">${a.album_plays_display}</div>`;
             }
 
             if (trackPlays === 0 && normSpins === 0) {
@@ -787,7 +807,7 @@
                 }
                 const label = isNew ? "✨ Newly Added" : "💤 Never Played";
                 const tooltip = isNew ? "Newly added album (0 plays)" : "Never played (0 plays)";
-                return `<div class="absolute top-2 right-2 bg-black/75 backdrop-blur-md rounded-lg px-2 py-0.5 border border-white/10 text-[10px] text-gray-400 font-bold select-none" title="${tooltip}">${label}</div>`;
+                return `<div class="absolute top-2 right-2 opacity-0 group-hover:opacity-100 transition-opacity duration-200 bg-black/75 backdrop-blur-md rounded-lg px-2 py-0.5 border border-white/10 text-[10px] text-gray-400 font-bold select-none" title="${tooltip}">${label}</div>`;
             }
 
             let decimalPlays = normSpins > 0 ? normSpins : trackPlays;
@@ -806,13 +826,13 @@
             const suffix = is30d ? ' (30D)' : '';
             const label = `🔥 ${dispVal} ${Number(dispVal) === 1 ? 'Play' + suffix : 'Plays' + suffix}`;
             const colorClass = trackPlays > 0 || normSpins > 0 ? (is30d ? 'text-amber-400 font-black' : 'text-emerald-400 font-black') : 'text-gray-400 font-bold';
-            return `<div class="absolute top-2 right-2 bg-black/75 backdrop-blur-md rounded-lg px-2 py-0.5 border border-white/10 text-[10px] ${colorClass} select-none" title="${tooltip}">${label}</div>`;
+            return `<div class="absolute top-2 right-2 opacity-0 group-hover:opacity-100 transition-opacity duration-200 bg-black/75 backdrop-blur-md rounded-lg px-2 py-0.5 border border-white/10 text-[10px] ${colorClass} select-none" title="${tooltip}">${label}</div>`;
         }
 
         function getPlatformBadge(a) {
             if (a && a.platform === 'apple_music') {
                 return `
-                    <div class="absolute bottom-2 left-2 bg-black/85 backdrop-blur-md rounded-md px-1.5 py-0.5 border border-rose-500/40 text-[9px] font-bold text-rose-300 flex items-center gap-1 shadow select-none" title="Apple Music Library Record">
+                    <div class="absolute bottom-2 left-2 opacity-0 group-hover:opacity-100 transition-opacity duration-200 bg-black/85 backdrop-blur-md rounded-md px-1.5 py-0.5 border border-rose-500/40 text-[9px] font-bold text-rose-300 flex items-center gap-1 shadow select-none" title="Apple Music Library Record">
                         <svg class="w-2.5 h-2.5 fill-current" viewBox="0 0 170 170">
                             <path d="M150.37 130.25c-2.45 5.66-5.35 10.87-8.71 15.66-4.58 6.53-8.33 11.05-11.22 13.56-4.48 4.12-9.28 6.23-14.42 6.35-3.69 0-8.14-1.05-13.32-3.18-5.19-2.12-9.97-3.17-14.34-3.17-4.58 0-9.49 1.05-14.75 3.17-5.26 2.13-9.5 3.24-12.74 3.35-4.35.13-9.16-1.9-14.42-6.08-3.7-3.04-7.69-7.85-11.97-14.42-6.19-9.5-11.13-20.25-14.82-32.25-3.69-12-5.54-23.47-5.54-34.42 0-14.53 3.69-26.69 11.07-36.48 7.38-9.79 16.71-14.79 27.99-15 4.88 0 10.15 1.25 15.81 3.75 5.66 2.5 9.4 3.78 11.23 3.84 1.48 0 5.46-1.37 11.94-4.11 6.48-2.74 11.9-3.98 16.27-3.72 12.06.64 21.64 4.88 28.74 12.73-10.42 6.3-15.54 15-15.36 26.11.19 8.78 3.52 16.08 10 21.9 6.48 5.82 14.17 9.07 23.08 9.75-2.02 6.13-4.57 12.19-7.67 18.17M119.22 33.19c0-7.23 2.65-13.9 7.95-20.02 5.3-6.12 11.83-9.84 19.59-11.17.65 6.47-.94 12.83-4.77 19.08-3.83 6.25-9.61 10.59-17.34 13.02-.91-.3-1.63-.5-2.16-.6-2.18-.72-3.27-1.38-3.27-1.31"/>
                         </svg>
@@ -851,11 +871,11 @@
                             </div>
                         `}
 
-                        <div class="absolute top-2 left-2 bg-amber-500/20 text-amber-300 backdrop-blur-md rounded-lg px-2 py-0.5 border border-amber-500/30 text-[10px] font-bold select-none flex items-center gap-1 shadow">
+                        <div class="absolute top-2 left-2 opacity-0 group-hover:opacity-100 transition-opacity duration-200 bg-amber-500/20 text-amber-300 backdrop-blur-md rounded-lg px-2 py-0.5 border border-amber-500/30 text-[10px] font-bold select-none flex items-center gap-1 shadow">
                             ✨ Streamed
                         </div>
 
-                        <div class="absolute top-2 right-2 bg-black/75 backdrop-blur-md rounded-lg px-2 py-0.5 border border-white/10 text-[10px] text-amber-200 select-none">
+                        <div class="absolute top-2 right-2 opacity-0 group-hover:opacity-100 transition-opacity duration-200 bg-black/75 backdrop-blur-md rounded-lg px-2 py-0.5 border border-white/10 text-[10px] text-amber-200 select-none">
                             🔥 ${a.play_count} ${a.play_count === 1 ? 'Play' : 'Plays'}
                         </div>
 
@@ -1039,7 +1059,7 @@
                     <div class="aspect-square w-full rounded-2xl overflow-hidden bg-gray-900 border border-gray-800/80 sleeve-shadow transition duration-300 group-hover:scale-[1.03] group-hover:border-gray-700 relative">
                         <img src="${a.album_image_url}" alt="${a.album_name}" class="w-full h-full object-cover">
                         ${a.has_gatefold ? `
-                            <div class="absolute top-2 left-2 bg-black/75 backdrop-blur-md rounded-lg p-1.5 border border-white/10 shadow" title="12\" Gatefold Liner Notes Available">
+                            <div class="absolute top-2 left-2 opacity-0 group-hover:opacity-100 transition-opacity duration-200 bg-black/75 backdrop-blur-md rounded-lg p-1.5 border border-white/10 shadow" title="12\" Gatefold Liner Notes Available">
                                 {{ gatefold_icon | safe }}
                             </div>
                         ` : ''}
@@ -1330,6 +1350,21 @@
 
             const descEl = document.getElementById("modalDescription");
             descEl.innerText = album.album_description || "No archival liner notes found for this release yet.";
+            if (album.is_discovery) {
+                descEl.innerText = "✍️ Writing liner notes…";
+                try {
+                    const nPrefix = window.location.pathname.startsWith('/beta') ? '/beta' : '';
+                    const nRes = await fetch(`${nPrefix}/api/crate/vibe-discovery/notes?album_id=${encodeURIComponent(album.album_id || '')}&album_name=${encodeURIComponent(album.album_name || '')}&artist_name=${encodeURIComponent(album.album_artist_name || '')}`);
+                    const nData = await nRes.json();
+                    if (currentModalAlbum && currentModalAlbum.album_id === album.album_id) {
+                        descEl.innerText = nData.notes || "Liner notes unavailable for this discovery yet — save it to the crate to enrich it.";
+                    }
+                } catch (e) {
+                    if (currentModalAlbum && currentModalAlbum.album_id === album.album_id) {
+                        descEl.innerText = "Liner notes unavailable for this discovery yet — save it to the crate to enrich it.";
+                    }
+                }
+            }
 
             const personnelEl = document.getElementById("modalPersonnel");
             if (album.personnel && album.personnel.length > 0) {
@@ -1339,7 +1374,11 @@
                 document.getElementById("modalPersonnelSection").classList.add("hidden");
             }
 
+            if (album.is_discovery) {
+                document.getElementById("modalMetaInfo").innerText = `${album.release_year || 'Unknown Year'} • ${album.album_tracks_total || 0} tracks • 🔍 Beyond the Crate`;
+            } else {
             document.getElementById("modalMetaInfo").innerText = `${album.release_year || 'Unknown Year'} • ${album.album_tracks_total || 0} tracks • ${album.album_track_plays || 0} total plays`;
+            }
             
             // Fetch 12" gatefold tracklisting (APP-01)
             if (sidesContainer) {
@@ -1938,7 +1977,7 @@
                     <div class="aspect-square w-full rounded-2xl overflow-hidden bg-gray-900 border border-gray-800/80 sleeve-shadow transition duration-300 group-hover:scale-[1.03] group-hover:border-gray-700 relative">
                         <img src="${a.album_image_url}" alt="${a.album_name}" class="w-full h-full object-cover">
                         ${a.has_gatefold ? `
-                            <div class="absolute top-2 left-2 bg-black/75 backdrop-blur-md rounded-lg p-1.5 border border-white/10 shadow" title="12\" Gatefold Liner Notes Available">
+                            <div class="absolute top-2 left-2 opacity-0 group-hover:opacity-100 transition-opacity duration-200 bg-black/75 backdrop-blur-md rounded-lg p-1.5 border border-white/10 shadow" title="12\" Gatefold Liner Notes Available">
                                 {{ gatefold_icon | safe }}
                             </div>
                         ` : ''}
@@ -2047,7 +2086,131 @@
             if (clearBtn) clearBtn.classList.add("hidden");
             const banner = document.getElementById("vibeIntentBanner");
             if (banner) banner.classList.add("hidden");
+            const discSection = document.getElementById("discoverySection");
+            if (discSection) discSection.classList.add("hidden");
+            toggleDiscoverySection(false);
+            const discCountBadge = document.getElementById("discoveryCountBadge");
+            if (discCountBadge) discCountBadge.classList.add("hidden");
             runRecommender();
+        }
+
+        async function executeVibeDiscovery() {
+            const inputEl = document.getElementById("vibeSearchInput");
+            if (!inputEl) return;
+            const query = inputEl.value.trim();
+            if (!query) {
+                alert("Please enter a vibe description first!");
+                return;
+            }
+
+            const discBtn = document.getElementById("vibeDiscoveryBtn");
+            const discSection = document.getElementById("discoverySection");
+            const discContainer = document.getElementById("discoveryContainer");
+            const discSubtext = document.getElementById("discoverySubtext");
+
+            if (discBtn) discBtn.innerHTML = `<span>🔭 Hunting...</span>`;
+            if (discSection) discSection.classList.remove("hidden");
+            toggleDiscoverySection(true);
+            if (discContainer) discContainer.innerHTML = `<div class="col-span-3 py-10 text-center text-indigo-400 text-xs animate-pulse">🔍 Hunting beyond your crate for real Spotify albums matching "${query}"...</div>`;
+
+            try {
+                const discBtnOriginal = discBtn ? discBtn.innerHTML : null;
+                let data = null;
+                let polls = 0;
+                while (true) {
+                    const res = await fetch(`/beta/api/crate/vibe-discovery?q=${encodeURIComponent(query)}&limit=12`);
+                    data = await res.json();
+                    if (res.status !== 202 || !data.pending || polls >= 8) break;
+                    polls++;
+                    if (discContainer) discContainer.innerHTML = `<div class="col-span-3 py-10 text-center text-indigo-400 text-xs animate-pulse">${String.fromCodePoint(0x1F50D)} Hunting beyond your crate\u2026</div>`;
+                    await new Promise(r => setTimeout(r, 1000));
+                }
+                if (data.pending) {
+                    if (discContainer) discContainer.innerHTML = `<div class="col-span-3 py-10 text-center text-gray-400 text-xs">Still digging \u2014 the hunt is taking longer than expected. Try again in a moment.</div>`;
+                    if (discBtn && discBtnOriginal) discBtn.innerHTML = discBtnOriginal;
+                    return;
+                }
+                if (data.crate_fallback) {
+                    const chip = data.banner || "Discovery unavailable \u2014 showing crate matches";
+                    if (discSubtext) discSubtext.innerText = chip;
+                    if (discContainer) discContainer.innerHTML = `<div class="col-span-3 py-6 px-4 text-center text-amber-300 text-xs bg-amber-500/10 border border-amber-500/30 rounded-2xl">${String.fromCodePoint(0x1F50D)} ${chip}</div>`;
+                    if (discBtn && discBtnOriginal) discBtn.innerHTML = discBtnOriginal;
+                    return;
+                }
+                lastDiscoveryResults = data.results || [];
+
+                if (discBtn) discBtn.innerHTML = `<span>🔭 Dig Beyond the Crate</span>`;
+
+                if (data.results && data.results.length > 0) {
+                    const yld = (data.yield !== undefined) ? ` (yield: ${(data.yield * 100).toFixed(0)}%)` : '';
+                    if (discSubtext) discSubtext.innerText = `Found ${data.results.length} discovered albums${yld}`;
+                    const countBadge = document.getElementById("discoveryCountBadge");
+                    if (countBadge) { countBadge.innerText = `${data.results.length} albums`; countBadge.classList.remove("hidden"); }
+                    discContainer.innerHTML = data.results.map((r, idx) => `
+                        <div class="group relative flex flex-col cursor-pointer"
+                             onmouseenter="onCardHoverIdx(${idx}, this)"
+                             onmouseleave="onCardLeave(this)"
+                             onclick='openDiscoveryAlbum(${idx})'>
+                            <div class="aspect-square w-full rounded-2xl overflow-hidden bg-gray-900 border border-indigo-500/40 sleeve-shadow transition duration-300 group-hover:scale-[1.03] group-hover:border-indigo-500/70 relative">
+                                <img src="${r.album_image_url || '/static/images/default_cover.png'}" alt="${r.album_name}" class="w-full h-full object-cover">
+                                <div class="absolute top-2 left-2 opacity-0 group-hover:opacity-100 transition-opacity duration-200 bg-indigo-500/85 backdrop-blur-md rounded-lg px-1.5 py-1 border border-white/10 shadow text-[10px] font-bold text-white select-none" title="Discovered beyond your crate">🔍</div>
+                                <div class="audio-pulse hidden absolute bottom-2 right-2 bg-black/80 backdrop-blur-md rounded-full px-2 py-1 flex items-end gap-0.5 h-4 border border-emerald-500/40">
+                                    <span class="w-0.5 bg-emerald-400 wave-bar"></span>
+                                    <span class="w-0.5 bg-emerald-400 wave-bar"></span>
+                                    <span class="w-0.5 bg-emerald-400 wave-bar"></span>
+                                </div>
+                            </div>
+                            <div class="mt-2.5 px-0.5">
+                                <h4 class="text-xs font-bold text-white truncate group-hover:text-indigo-400 transition" title="${r.album_name}">${r.album_name}</h4>
+                                <p class="text-[11px] text-gray-400 truncate" title="${r.album_artist_name}">${r.album_artist_name || ''}</p>
+                                <p class="text-[10px] text-indigo-300/80 italic truncate mt-0.5" title="${r.llm_reason}">${r.llm_reason || r.release_year || ''}</p>
+                            </div>
+                        </div>
+                    `).join('');
+                } else {
+                    discContainer.innerHTML = `<div class="col-span-3 py-10 text-center text-gray-400 text-xs">Couldn't ground enough real albums for this vibe — try a different phrasing.</div>`;
+                }
+            } catch (err) {
+                console.error("Discovery error:", err);
+                if (discBtn) discBtn.innerHTML = `<span>🔭 Dig Beyond the Crate</span>`;
+                if (discContainer) discContainer.innerHTML = `<div class="col-span-3 py-10 text-center text-rose-400 text-xs">Discovery search failed. Please try again.</div>`;
+            }
+        }
+
+        let lastDiscoveryResults = [];
+
+        function openDiscoveryAlbum(idx) {
+            const album = (lastDiscoveryResults || [])[idx];
+            if (album) openGatefold(album);
+        }
+
+        function onCardHoverIdx(idx, cardEl) {
+            const a = (lastDiscoveryResults || [])[idx];
+            if (a) onCardHover(a.album_artist_name, a.album_name, a.album_url, cardEl);
+        }
+
+        function toggleDiscoverySection(forceState) {
+            const body = document.getElementById("discoveryBody");
+            const chevron = document.getElementById("discoveryChevron");
+            if (!body) return;
+            const expand = (forceState === undefined) ? body.classList.contains("hidden") : Boolean(forceState);
+            body.classList.toggle("hidden", !expand);
+            if (chevron) chevron.style.transform = expand ? "rotate(180deg)" : "rotate(0deg)";
+        }
+
+        async function saveDiscoveredAlbum(albumId, albumName) {
+            try {
+                const res = await fetch(`/api/save-album/${albumId}`, { method: 'POST' });
+                const data = await res.json();
+                if (data.status === 'success') {
+                    alert(`Successfully saved '${albumName}' to your library!`);
+                } else {
+                    alert(`Failed to save album: ${data.message || 'unknown error'}`);
+                }
+            } catch (err) {
+                console.error("Save album error:", err);
+                alert("Failed to save album due to a network error.");
+            }
         }
 
         window.addEventListener("scroll", () => {

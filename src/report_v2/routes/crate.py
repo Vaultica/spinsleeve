@@ -210,6 +210,48 @@ def api_vibe_search():
     return jsonify(payload)
 
 
+@crate_bp.route("/api/crate/vibe-discovery")
+@crate_bp.route("/beta/api/crate/vibe-discovery")
+@login_required
+def api_vibe_discovery():
+    """Out-of-crate Vibe Discovery search ('Beyond the Crate' 🔭, APP-19B).
+
+    Thin route: 200 with payload, or 202 {job_id} while a pre-warm job is in flight (client polls <= 8s).
+    """
+    user_id = session.get("user_id")
+    query = request.args.get("q", "").strip()
+    if not query:
+        return jsonify({"query": "", "results_count": 0, "results": []})
+
+    limit = min(safe_int(request.args.get("limit", 12), 12), 20)
+    provider = request.args.get("provider", "auto")
+    rerank = safe_int(request.args.get("rerank", 0), 0)
+
+    from services.vibe_discovery import vibe_discovery_search
+    payload = vibe_discovery_search(user_id, query, provider=provider, rerank=rerank, limit=limit)
+    if payload.get("pending"):
+        return jsonify(payload), 202
+    return jsonify(payload)
+
+
+@crate_bp.route("/api/crate/vibe-discovery/notes")
+@crate_bp.route("/beta/api/crate/vibe-discovery/notes")
+@login_required
+def api_vibe_discovery_notes():
+    """Lite gatefold LLM notes for a discovered album (APP-19B section 8 v1); cached 30d in Datastore."""
+    user_id = session.get("user_id")
+    album_id = request.args.get("album_id", "").strip()
+    if not album_id:
+        return jsonify({"album_id": "", "notes": None})
+
+    album_name = request.args.get("album_name", "").strip()
+    artist_name = request.args.get("artist_name", "").strip()
+    provider = request.args.get("provider", "auto")
+
+    from services.vibe_discovery import get_discovery_notes
+    return jsonify(get_discovery_notes(album_id, album_name, artist_name, provider=provider))
+
+
 @crate_bp.route("/")
 @crate_bp.route("/beta")
 @crate_bp.route("/beta/")

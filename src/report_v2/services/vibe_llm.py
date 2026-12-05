@@ -532,4 +532,10 @@ def llm_vibe_search(user_id: str, query: str, scope: str = "saved", horizon: str
         save_vibe_search_to_datastore(user_id, cache_key, payload)
     except Exception as e:
         logger.warning("[%s] Vibe search cache save failed: %s", user_id, e)
+
+    try:
+        from services.vibe_discovery import maybe_prewarm_discovery
+        maybe_prewarm_discovery(user_id, query, resolved_provider, payload)
+    except Exception as e:
+        logger.debug("[%s] Vibe discovery pre-warm hook skipped: %s", user_id, e)
     return payload

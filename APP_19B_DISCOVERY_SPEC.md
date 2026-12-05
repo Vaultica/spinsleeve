@@ -4,6 +4,8 @@
 > ledger at session close — numbering is the session-closer's call).
 > **Parent:** APP-19 LLM Vibe Digger (PR #13). This spec reuses its provider adapters,
 > compiler, reranker, cache, fallback chain, and UI patterns.
+> **Amendment:** §16 extends APP-19 with entity-attribute search (personnel, track
+> names); its APP-19B-scoped piece rides this build.
 > **Guardrails for the build:** do NOT edit `CHANGELOG.md`, `PROJECT_ROADMAP.md`,
 > `src/report_v2/app_config.py`, or `firebase.json`. No `gcloud run deploy`, no
 > `firebase deploy`, no live BigQuery/Datastore mutations outside the documented cache
@@ -41,9 +43,12 @@ hallucination by construction.
 2. A **"🔭 Dig Beyond the Crate"** button appears next to the Deep Rerank toggle.
 3. Click → intent banner shows `🔍 Hunting beyond your crate…` (see §6 for how this is
    usually instant via pre-warm).
-4. Results render in a distinct section below in-crate results (or replacing them, per
-   §7 toggle semantics), each card wearing a **🔎 Discovery** corner badge instead of a
-   play-count badge, with `llm_reason` as the fit line.
+4. Results render in a **collapsible section below the default dig results** (collapsed
+   by default; the 🔍 click expands it). Rows are **full album sleeve cards** — the same
+   presentation as crate results: full-bleed cover art, hover-scale, 30-second hover
+   audio preview, click → the full gatefold — each wearing a **🔍 Discovery** corner
+   badge instead of a play-count badge, with `llm_reason` as the fit line. *(Supersedes
+   the §7.5 tiered spotlight layout; see the §7.5 amendment note.)*
 5. Every card links out to Spotify (existing `album_url` behavior) and offers the
    existing **1-click save** (`POST /api/save-album`) — discovered albums arrive as real
    Spotify IDs, so the conversion loop works with zero new backend.
@@ -133,7 +138,8 @@ plus:
 }
 ```
 All fields through `safe_str/safe_int/safe_float`; `_sanitize_payload` applied; zero raw
-NaN (existing invariant).
+NaN (existing invariant). *(§7.5 defines the UI-facing sectioned reshape of this
+payload; the flat `results` list remains the cache/storage shape.)*
 
 ## 5. Datastore Job Record (background execution)
 
@@ -182,18 +188,102 @@ Pre-warm only when ALL hold:
 - Scope/horizon: discovery ignores `scope` (whole catalog) but honors `horizon` only as
   era context via compiler intent.
 
-## 8. Gatefold for Discovery Results (three tiers)
+## 7.5 Discovery Results UI Contract (tiers + sectioned payload)
 
-1. **v1 — Lite gatefold:** the modal renders from Spotify metadata (cover, artist,
-   release date, label, genres, tracklist via existing `/api/album/<id>/tracks`) plus an
-   LLM one-paragraph summary generated on first open and cached to Datastore
-   (`VibeDiscoveryNotes` kind, key = spotify album id, 30d TTL). Cards remain visually
-   distinct until enriched.
-2. **v1.5 — Lazy archival:** first lite-gatefold open enqueues a background enrichment
-   job (Discogs/Pitchfork/Wikipedia) into the existing pipeline; card shows
-   "archiving…" and the full gatefold on revisit.
-3. **Invariant:** never render the full gatefold chrome on an unenriched album — lite
-   mode is a distinct, intentional presentation.
+> **AMENDED (full-sleeve design):** the tiered spotlight layout below was superseded
+> during the app build. Discovery results render as ONE collapsible section of full
+> album sleeve cards below the default dig results (collapsed by default, expanded on
+> the 🔍 click); the flat `results` payload shape is the served contract. The text
+> below is retained for history only.
+>
+> Agreed during the prototype phase (`scripts/eval_vibe_discovery.py` session).
+> Refines §3/§7 for the vibe consoles; the flat `results` shape in §4.5 remains the
+> cache/storage form — this section defines the service-side reshape served to the UI.
+
+### Tier layout & order (fold-optimized)
+
+After the user clicks `🔍 Dig Beyond the Crate`, the console renders four tiers in this
+order — every scroll-stop carries new content:
+
+1. **Spotlight Curated Picks** — top 3 discovery rows (post-rerank when on, else
+   recall order). Hero cards: larger art, `llm_reason` as the visible curatorial
+   line, 🔎 badge, 1-click save. Rendered only when `len(spotlight) == 3`; never a
+   2-card spotlight (low yield demotes the whole section — see Edge cases).
+2. **Beyond the Crate** — first band of the remaining discovery rows (standard cards,
+   🔎 badge, `llm_reason` fit line).
+3. **In Your Crate** (user-facing name; "Crate Candidate Pool" is pipeline jargon and
+   stays internal) — the ~18 in-crate dig rows the user just generated. Rendered from
+   client-held data (zero latency, no new call), **collapsed by default** to a one-line
+   strip (`In Your Crate · 18 matches`) with expand. Preserves the discovery framing
+   ("what's missing from this shelf") without pushing new content below the fold.
+4. **More Suggestions** — remaining discovery rows below the crate section.
+
+Final tier order and the collapse default are A/B candidates for the UI runbook phase;
+the payload contract below keeps re-slicing server-side and cheap.
+
+### Sectioned response payload (server-defined boundaries)
+
+Section semantics are a product decision and live in the service layer, not the client.
+`vibe_discovery_search(...)` returns sections by name; the client never slices ranks:
+
+```json
+{
+  "mode": "vibe",
+  "spotlight": [ { ...album row..., "is_discovery": true, "llm_reason": "..." } ],
+  "suggestions": [ ...remaining resolved rows, ranked... ],
+  "meta": { "suggested_count": 14, "resolved_count": 9, "yield": 0.64,
+            "engine": "mistral:discovery", "cached": true }
+}
+```
+
+- Spotlight selection rules (top-3, per-artist diversity, low-yield demotion) are
+  enforced in `services/vibe_discovery.py` — one definition, changed server-side.
+- `mode` (§4.2 targeted/vibe classification) lets the UI swap presentation for
+  targeted lookups without a second endpoint.
+- Same `safe_str/safe_int/safe_float` + `_sanitize_payload` invariants apply.
+
+### Latency choreography (maps to §5)
+
+- **In Your Crate** renders instantly from the just-completed vibe-search payload the
+  client already holds — the dig click never blocks on it.
+- Discovery request, three paths (§5): pre-warm cache hit → ~100–200ms; job `pending`
+  → **202** + poll ≤8s with the `🔍 Hunting beyond your crate…` banner over the
+  spotlight slot; no record → synchronous ~3–5s. The crate tier keeps the page useful
+  throughout; spotlight + suggestions render together from one payload.
+
+### Edge cases
+
+- **Yield < 3** (§9 empty state): spotlight omitted; "Beyond the Crate" shows the
+  empty-state copy; **In Your Crate auto-expands** — it becomes the answer, present it
+  intentionally, never as a consolation.
+- **Recall fallback** (§9.1): `Discovery unavailable — showing crate matches` chip;
+  crate section auto-expands.
+- **mode == "targeted"**: no curated-spotlight frame; render a direct
+  "Matches for …" presentation (spotlight may be empty).
+- Engine/cached/fallback chips live on the section header, not per-card.
+
+## 8. Gatefold for Discovery Results
+
+**AMENDED (full-sleeve design):** discovery results use the full album presentation
+end-to-end; the earlier "lite gatefold / never full chrome on unenriched albums"
+invariant is retired.
+
+1. **Full sleeve cards.** Discovered albums render exactly like crate sleeves (cover,
+   hover-scale, 30-second hover preview, gatefold on click), with a 🔍 Discovery corner
+   badge standing in for the play-count badge.
+2. **Full gatefold with 30s audio.** Clicking a card opens the standard gatefold modal:
+   cover, artist, label + track count (from the Spotify search hit), Side A/B tracklist
+   via the existing `/api/album/<id>/tracks`, and the 30-second iTunes preview player
+   via the existing `/api/preview`. Unenriched panels (scores, archival liner notes,
+   personnel) auto-hide as they already do for sparse crate albums.
+3. **LLM liner notes as the description fallback.** For discovery albums the
+   "Album Description" panel is filled by the one-paragraph LLM summary generated on
+   first open and cached to Datastore (`VibeDiscoveryNotes` kind, key = spotify album
+   id, 30d TTL) — served by `GET /api/crate/vibe-discovery/notes` — instead of the
+   "No archival liner notes found" placeholder.
+4. **v1.5 — Lazy archival (unchanged, future):** once a discovered album is saved into
+   the crate, normal APP-16 enrichment takes over and the gatefold gains its archival
+   panels on the next visit.
 
 ## 9. Fallback Chain (never fail, never empty)
 
@@ -280,3 +370,114 @@ in-crate ground truth, so relevance is eyeball-judged against the query constrai
 2. Rerank on discovery: default off (reasons from recall) — promote to a second toggle
    only if eval shows ordering gains.
 3. `APP-20` vs `APP-19B` numbering — session-closer decides at ledger sync.
+
+---
+
+## 16. Amendment: Entity-Attribute Search in the Vibe Digger (APP-19)
+
+> **Status:** design only — documented on the APP-19B prototype PR (#16) for review;
+> implementation lands in APP-19 after the ground-truth baseline cycle. Nothing in this
+> section blocks the APP-19B build.
+
+### 16.1 Problem
+
+Entity-attribute queries fail **inside the crate** while discovery resolves them easily,
+because the LLM holds world knowledge but the crate corpus does not:
+
+- **Personnel**: "albums with Robert Fripp on guitar" — only 2 of 2,115 crate albums
+  mention Fripp anywhere in the searchable corpus (Bowie — *Heroes*, The Roches —
+  *The Roches*). Session musicians, producers, and side players are mostly absent.
+- **Track names**: "albums with a track called X" — track names are not materialized
+  in the album-level corpus at all, so the digger has zero signal.
+- **Compiler schema gap**: `_COMPILER_SYSTEM_PROMPT` emits
+  `macro_genres / moods / expanded_terms / era_*` only. "Robert Fripp" gets diluted into
+  `expanded_terms` as a free-text fragment, where it competes with mood terms and
+  reaches the scorer with no dedicated weight.
+
+Discovery (APP-19B) answers these queries via recall + `sp.search` grounding, but a
+user who *owns* the right album gets pointed outside their library.
+
+### 16.2 Design Pattern
+
+Compiler emits **structured entities**; the scorer applies **deterministic boosts**
+against catalog fields. Same trust model as the rest of APP-19:
+
+```text
+query ─▶ compiler ─▶ { ...existing intent..., named_people: [], named_tracks: [] }
+                        │
+                        ├─ personnel boost   vs album.personnel / album_description
+                        ├─ track boost       vs album.track_names (see 16.4)
+                        └─ existing genre/mood/term scoring (unchanged weights)
+```
+
+- No new LLM calls.
+- No catalog re-embedding.
+- No request-time BigQuery (all boosts run against the in-process catalog cache).
+
+### 16.3 Compiler Schema Extension (APP-19)
+
+| Field | Type | Prompt instruction |
+| :-- | :-- | :-- |
+| `named_people` | `string[]`, ≤ 3 | Proper names of musicians, producers, engineers the user names as an attribute of the album ("with Robert Fripp on guitar" → `["Robert Fripp"]`); empty when absent |
+| `named_tracks` | `string[]`, ≤ 3 | Song titles the user says appear on the album ("albums with a track called *I Talk to the Wind*" → `["I Talk to the Wind"]`); empty when absent |
+
+- Add both fields to `_COMPILER_SYSTEM_PROMPT` and to `validate_compiler_intent`
+  (clamp to 3 entries, `safe_str` each, tolerate missing/extra keys as today).
+- One-word artist-like queries ("Fripp") stay in `expanded_terms` — only attribute
+  phrasing routes into `named_people`.
+
+### 16.4 Scoring Boosts (`vibe_search.py`)
+
+| Signal | Match | Miss | Applied against |
+| :-- | :-- | :-- | :-- |
+| `named_people` | `+0.45` | `−0.10` | `album.personnel`, `album_description` (case-insensitive substring) |
+| `named_tracks` (exact) | `+0.50` | `−0.10` | materialized `track_names` (exact, case/whitespace-normalized) |
+| `named_tracks` (fuzzy) | `+0.30` | — | `difflib` ratio ≥ 0.8 (typos: "tale of the wind") |
+
+- Boost magnitudes sit between mood (+) and macro-genre weights so one named entity
+  cannot outweigh a full genre+match conjunction.
+- Miss penalties only fire when the entity was emitted; albums with empty
+  `personnel`/`track_names` take the miss (sparse data is not a match).
+- `mode`/`explanation` surfaces which entity matched, so the UI can show
+  "matched: Robert Fripp".
+
+### 16.5 Track-Name Materialization (data change)
+
+Track names must reach the album-level corpus. One-time BigQuery change, executed
+QA-table-first per guardrails:
+
+1. `rematerialize_user_albums_features` (`services/bigquery.py`) adds
+   `STRING_AGG(DISTINCT track_name) AS track_names` grouped per album.
+2. Flows into catalog payload → 3-layer catalog cache → corpus rows exactly like
+   `personnel` already does (same row shape extension, `safe_str` on read).
+3. Validate on the QA table, compare entity-boost scoring on a frozen query sample,
+   then promote to the production table. No re-embedding required (lexical field,
+   not vector input).
+
+### 16.6 APP-19B Resolver Hardening (rides this build)
+
+When recall names a track (targeted lookups like "the album with *I Talk to the Wind*")
+the resolver currently trusts the suggested album name. Add one verification step:
+
+1. After a candidate album resolves, if the query implies a specific track, call
+   `sp.album_tracks(album_id)` (spotipy, already a dependency) and check the track
+   name against the album's real tracklist (difflib ≥ 0.8).
+2. **Demote, don't discard**: a failed check drops the suggestion below verified ones
+   and tags the reason "track_not_verified"; it is not silently dropped — the LLM may
+   have cited a compilation or alternate title.
+3. Budget: one extra API call per targeted resolution, ≤ 12 per search — inside the
+   existing Spotify rate envelope.
+
+### 16.7 Sequencing & Merge Notes
+
+| Order | Piece | Data change? | Notes |
+| :-- | :-- | :-- | :-- |
+| 1 | Compiler fields + personnel boost | No | Pure `vibe_search.py` + prompt; evalable immediately |
+| 2 | Track materialization + track boosts | Yes (BigQuery DDL, QA-first) | Blocked until §16.3 lands so scores are comparable |
+| 3 | Resolver track verification | No | Lands with the APP-19B build (this spec §13) |
+
+- PR #15 (vibe warm-up hardening) touches `vibe_search.py`; rebase order matters only
+  for conflict hygiene, not semantics — §16.4 boosts are additive.
+- Eval: extend `scripts/eval_vibe_search.py` scoring with a
+  `entity_hit` column (did the named person/track album rank ≤ 10) before shipping
+  §16.4, so the ground-truth sheet can grade the amendment with the same cycle.
