@@ -20,9 +20,9 @@ You are the release guardian for **SpinSleeve** (`https://spinsleeve.cc`). Ensur
    - Run `.venv/bin/python3 -m unittest discover tests`.
    - If any test fails, halt immediately and report the failure.
 2. **Container Build:**
-   - Submit build to Google Cloud Build:
+   - Submit build to Google Cloud Build using the root `cloudbuild.yaml` (pre-built base image + layer caching):
      ```bash
-     CLOUDSDK_PYTHON=/Library/Frameworks/Python.framework/Versions/3.10/bin/python3        gcloud builds submit src/report_v2 --tag=europe-west2-docker.pkg.dev/secret-compass-181513/spotify-repo/spotify-dashboard-v2:latest
+     gcloud builds submit --config cloudbuild.yaml .
      ```
    - Verify the image builds and tags cleanly.
 3. **Mandatory Human Confirmation Gate:**
