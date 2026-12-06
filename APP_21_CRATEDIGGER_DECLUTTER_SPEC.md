@@ -104,7 +104,7 @@ Each raw feedback item is restated, checked against the shipped implementation, 
 - **Disposition:** **Accepted — banner removed from the default layout; all of its content moves into an on-demand "Dig Insights" panel.**
   - A small, quiet **Insights icon button** appears in the search console only while a dig is active (same visibility rule as the Item 4 Beyond-the-Crate row: no dig, no chrome).
   - Clicking it (or pressing `i` while the search input is not focused) opens a lightweight popover panel showing: parsed intent chips, the expanded query, engine + `cached` status, discovery yield/engine when available, and the `⚠️ LLM fallback` reason when degraded.
-  - **Degraded-mode signal stays discoverable without the panel:** if a dig fell back to the deterministic ranker, the Insights icon renders with an amber dot. Zero permanent chrome in the healthy path, but a visible hint that *something* differed about this result set for users who care.
+  - **Degraded digs get no default-layout signal — not even an icon dot.** "⚠️ LLM fallback" is internals vocabulary that answers a question users are not asking and cannot act on; the deterministic fallback path is designed to be seamless and returns good results. The fact is recorded inside the Insights popover, phrased in user language (e.g. *"Ranked with the backup engine — precise vibe matching was briefly unavailable"*), which is also where QA reads the raw `fallback_reason`. Honest, available on demand, zero chrome.
   - The panel is read-only and non-modal; it closes on outside click, `Esc`, or a new dig.
   - **Not** doing: a persistent settings toggle ("always show telemetry"), per-chip dismissals, or an admin-only gating layer — the popover plus icon is the whole feature.
 
@@ -134,7 +134,7 @@ Each raw feedback item is restated, checked against the shipped implementation, 
 | FR-6 | Candidate Pool displays max 12 albums (2 rows) by default with "Show all N matches" expander. | Must |
 | FR-7 | `engine` / `cached` / fallback / intent telemetry retained for observability, surfaced only inside the FR-9 Insights panel (never in the default layout). | Should |
 | FR-8 | Expander click-rate instrumentation (analytics event) to inform the FR-6 follow-up decision. | Should |
-| FR-9 | "Matched Vibe" banner removed from the default layout; content moves to an on-demand Insights popover (icon button in the search console, visible only while a dig is active; `i` keyboard shortcut; amber-dot indicator on the icon when an LLM fallback occurred). | Must |
+| FR-9 | "Matched Vibe" banner removed from the default layout; content moves to an on-demand Insights popover (icon button in the search console, visible only while a dig is active; `i` keyboard shortcut). LLM fallback is reported only inside the popover, in user language (no jargon, no default-layout degraded indicator). | Must |
 
 ### A.5 Success Metrics
 
@@ -164,8 +164,8 @@ Each raw feedback item is restated, checked against the shipped implementation, 
 │   └─────────────────────────────┘                                     │
 │                                                                        │
 │  (Insights ⓘ icon, right-aligned under the input — only while a dig    │
-│   is active; amber dot when an LLM fallback occurred; opens the        │
-│   telemetry popover, FR-9. No permanent banner row.)                   │
+│   is active; opens the telemetry popover, FR-9. No permanent banner    │
+│   row, no degraded-state indicator on the icon.)                       │
 └──────────────────────────────────────────────────────────────────────────┘
 
   ▸ Insights popover (on demand):
@@ -174,7 +174,7 @@ Each raw feedback item is restated, checked against the shipped implementation, 
     │ 🏷️ Blue Note · 📼 1970s · 🎵 Jazz, Blues     │
     │ Expanded query: "…vintage jazz warm vinyl…" │
     │ Engine: mistral:rerank · cached · 240ms     │
-    │ ⚠️ LLM fallback (only when degraded)        │
+    │ Backup engine used (only when degraded)     │
     └─────────────────────────────────────────────┘
 └────────────────────────────────────────────────────────────────────────┘
 
@@ -210,7 +210,7 @@ Removed vs. today: chip row, Deep Rerank checkbox, Dig Beyond pill button, "Rese
 - First visit this session (no successful dig yet): panel renders open beneath the input until the first dig.
 - The **×** appears only when the input has text; clicking it is the full reset (input, insights panel, discovery row, recommender restore) — identical to today's `clearVibeSearch()`.
 - **Intent banner: removed from the layout.** All telemetry moves to the Insights popover below.
-- **Insights popover:** ⓘ icon button (quiet, gray, right-aligned beneath the input) rendered only while a dig is active. Amber dot on the icon when `fallback === true`. Click or `i` (search input not focused) toggles it; outside click, `Esc`, input **×**, or a new dig closes it. Content (read-only): intent chips, expanded query, engine + `cached`, discovery yield/engine when available, fallback reason when present.
+- **Insights popover:** ⓘ icon button (quiet, gray, right-aligned beneath the input) rendered only while a dig is active. Click or `i` (search input not focused) toggles it; outside click, `Esc`, input **×**, or a new dig closes it. Content (read-only): intent chips, expanded query, engine + `cached`, discovery yield/engine when available. When a dig degraded to the deterministic ranker, the popover says so in user language ("Ranked with the backup engine — precise vibe matching was briefly unavailable") and shows the raw `fallback_reason` for QA; the default layout itself carries no degraded-state indicator.
 
 **Beyond the Crate row (FR-3)**
 - Rendered collapsed directly below Spotlight whenever `isVibeSearchActive` is true; hidden otherwise.
@@ -234,14 +234,14 @@ Removed vs. today: chip row, Deep Rerank checkbox, Dig Beyond pill button, "Rese
 | Query with 0 in-crate matches | Existing alert/empty behavior; discovery row hidden (no vibe to expand on) — or, if kept, expansion may still run discovery; decide in build review |
 | Discovery in flight | In-row loading; Spin Again and new digs allowed; a returned stale response for a superseded query is discarded |
 | Discovery grounding failure (< 3 grounded albums) | Existing amber crate-fallback message inside the row |
-| LLM fallback | Results still render (deterministic ranker); Insights icon gains an amber dot; reason shown inside the Insights popover |
+| LLM fallback | Results still render (deterministic ranker); no default-layout indicator; user-language note + raw reason shown inside the Insights popover |
 | Slow hunt (> 8 s) | Existing "still digging" message; row stays expanded |
 
 ### B.4 Accessibility & responsiveness
 - Preset dropdown: keyboard navigable (↑/↓ + Enter), `aria-expanded` on the input, focus trap not required (non-modal).
 - Beyond-the-Crate row: `<button>` header with `aria-expanded`/`aria-controls`; loading state announced via `aria-live="polite"`.
 - All removed controls must leave no orphan tab stops.
-- Insights popover: `aria-expanded` on the icon button; `Esc` closes; amber fallback dot paired with a text label inside the popover (not color-only signaling).
+- Insights popover: `aria-expanded` on the icon button; `Esc` closes; degraded-dig note inside the popover is plain text (no icon/color-only signaling).
 - Mobile: presets panel full-width; discovery large gatefolds stack 1-per-row (matching Spotlight's `grid-cols-1 md:grid-cols-3`).
 
 ---
@@ -352,7 +352,7 @@ Catalog data: BigQuery golden tables ──► services/catalog.py ──► in-
 | Button → collapsed-row trigger | `templates/explorer.html` (markup + `executeVibeDiscovery`/`toggleDiscoverySection` merge) |
 | Discovery spotlight row | `templates/explorer.html` (reuse Spotlight card renderer for top 3) |
 | Presets-in-search dropdown | `templates/explorer.html` (markup + `applyVibeChip` rework) |
-| Intent banner → on-demand Insights popover (FR-9) | `templates/explorer.html` (`vibeIntentBanner`/`vibeIntentBadges` markup replaced by popover rendering from existing `lastVibeIntent` / `lastVibeResults` JS state; fallback amber-dot wiring) |
+| Intent banner → on-demand Insights popover (FR-9) | `templates/explorer.html` (`vibeIntentBanner`/`vibeIntentBadges` markup replaced by popover rendering from existing `lastVibeIntent` / `lastVibeResults` JS state; user-language degraded-dig phrasing) |
 | Pool cap + expander, analytics event | `templates/explorer.html`, analytics route if FR-8 instrumented server-side |
 | Tests | Extend `tests/` vibe search/discovery suites for default-mode behavior; UI states verified via existing test style (mocked HTTP/SDK) |
 
