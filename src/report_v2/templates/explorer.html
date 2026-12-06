@@ -288,9 +288,11 @@
         <!-- Crate Digger View Container -->
         <div id="crateDiggerView" class="hidden">
             <!-- Modern Vibe Digger Console (APP-19 Discovery Engine) -->
-            <div class="card-bg p-5 rounded-3xl border border-gray-800/90 mb-8 shadow-2xl backdrop-blur-md relative overflow-hidden">
+            <div class="card-bg p-5 rounded-3xl border border-gray-800/90 mb-8 shadow-2xl backdrop-blur-md relative z-20">
                 <!-- Subtle gradient glow in top corner -->
-                <div class="absolute -top-16 -right-16 w-48 h-48 bg-emerald-500/10 rounded-full blur-3xl pointer-events-none"></div>
+                <div class="absolute inset-0 rounded-3xl overflow-hidden pointer-events-none">
+                    <div class="absolute -top-16 -right-16 w-48 h-48 bg-emerald-500/10 rounded-full blur-3xl"></div>
+                </div>
 
                 <!-- Header: Title & Subtitle + Spin Again Button -->
                 <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
@@ -309,60 +311,43 @@
                 </div>
 
                 <!-- Search Input Console -->
-                <div class="relative w-full mb-3">
+                <div class="relative w-full mb-1">
                     <input type="text" id="vibeSearchInput"
                            placeholder="Describe a vibe, era, instruments, mood, or label (e.g. 'rainy day jazz piano', '90s slowcore', 'blue note vintage')..."
+                           aria-expanded="false"
+                           aria-controls="vibePresetDropdown"
+                           autocomplete="off"
                            class="w-full bg-[#0a0d11] border border-gray-700/80 rounded-2xl py-2.5 pl-4 pr-24 text-xs sm:text-sm text-white placeholder-gray-500 focus:outline-none focus:border-[#1DB954] focus:ring-1 focus:ring-[#1DB954] transition shadow-inner"
-                           onkeydown="if(event.key==='Enter') executeVibeSearch()">
+                           onfocus="onVibeInputFocus()"
+                           oninput="onVibeInputChange()"
+                           onkeydown="onVibeInputKeydown(event)">
                     <div class="absolute right-2 top-2 flex items-center gap-1.5">
                         <button id="vibeClearBtn" onclick="clearVibeSearch()" class="hidden text-xs text-gray-400 hover:text-white px-2 py-1 rounded transition" title="Clear search">&times;</button>
                         <button onclick="executeVibeSearch()" id="vibeDigBtn" class="text-xs font-bold bg-emerald-500 hover:bg-emerald-400 text-black px-4 py-1.5 rounded-xl transition shadow flex items-center gap-1">
                             <span>Dig</span>
                         </button>
                     </div>
+
+                    <!-- Presets-in-Search Dropdown (APP-21) -->
+                    <div id="vibePresetDropdown" role="listbox" class="hidden absolute left-0 right-0 top-full mt-1.5 z-30 bg-[#0d1117] border border-gray-700/80 rounded-2xl p-2 shadow-2xl grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-xs">
+                        <button type="button" role="option" data-prompt="rainy day jazz piano with trumpet" onclick="applyVibeChip(this.dataset.prompt)" class="vibe-preset-opt text-left px-3 py-2 rounded-xl bg-gray-800/60 hover:bg-gray-700/80 text-gray-200 hover:text-white transition">☕ Rainy Jazz</button>
+                        <button type="button" role="option" data-prompt="90s slowcore with whispery vocals and sad guitars" onclick="applyVibeChip(this.dataset.prompt)" class="vibe-preset-opt text-left px-3 py-2 rounded-xl bg-gray-800/60 hover:bg-gray-700/80 text-gray-200 hover:text-white transition">🎸 90s Slowcore</button>
+                        <button type="button" role="option" data-prompt="blue notes records with a vintage sound" onclick="applyVibeChip(this.dataset.prompt)" class="vibe-preset-opt text-left px-3 py-2 rounded-xl bg-gray-800/60 hover:bg-gray-700/80 text-gray-200 hover:text-white transition">🎷 Blue Note Vintage</button>
+                        <button type="button" role="option" data-prompt="jazz albums I have been listening to recently" onclick="applyVibeChip(this.dataset.prompt)" class="vibe-preset-opt text-left px-3 py-2 rounded-xl bg-gray-800/60 hover:bg-gray-700/80 text-gray-200 hover:text-white transition">🔥 Recent Jazz</button>
+                        <button type="button" role="option" data-prompt="critically acclaimed records" onclick="applyVibeChip(this.dataset.prompt)" class="vibe-preset-opt text-left px-3 py-2 rounded-xl bg-gray-800/60 hover:bg-gray-700/80 text-gray-200 hover:text-white transition">⭐ Acclaimed Classics</button>
+                        <button type="button" role="option" data-prompt="aggresive and chaotic records!" onclick="applyVibeChip(this.dataset.prompt)" class="vibe-preset-opt text-left px-3 py-2 rounded-xl bg-gray-800/60 hover:bg-gray-700/80 text-gray-200 hover:text-white transition">⚡ Aggressive & Chaotic</button>
+                    </div>
                 </div>
 
-                <!-- Quick Vibe Inspiration Chips -->
-                <div class="flex items-center gap-1.5 flex-wrap text-[11px]">
-                    <span class="text-gray-500 text-[10px] font-semibold uppercase tracking-wider mr-1">Inspiration:</span>
-                    <button type="button" onclick="applyVibeChip('rainy day jazz piano with trumpet')" class="px-3 py-1 rounded-full bg-gray-800/80 hover:bg-gray-700 text-gray-300 hover:text-white border border-gray-700/60 transition shadow-sm">☕ Rainy Jazz</button>
-                    <button type="button" onclick="applyVibeChip('90s slowcore with whispery vocals and sad guitars')" class="px-3 py-1 rounded-full bg-gray-800/80 hover:bg-gray-700 text-gray-300 hover:text-white border border-gray-700/60 transition shadow-sm">🎸 90s Slowcore</button>
-                    <button type="button" onclick="applyVibeChip('blue notes records with a vintage sound')" class="px-3 py-1 rounded-full bg-gray-800/80 hover:bg-gray-700 text-gray-300 hover:text-white border border-gray-700/60 transition shadow-sm">🎷 Blue Note Vintage</button>
-                    <button type="button" onclick="applyVibeChip('jazz albums I have been listening to recently')" class="px-3 py-1 rounded-full bg-gray-800/80 hover:bg-gray-700 text-gray-300 hover:text-white border border-gray-700/60 transition shadow-sm">🔥 Recent Jazz</button>
-                    <button type="button" onclick="applyVibeChip('critically acclaimed records')" class="px-3 py-1 rounded-full bg-gray-800/80 hover:bg-gray-700 text-gray-300 hover:text-white border border-gray-700/60 transition shadow-sm">⭐ Acclaimed Classics</button>
-                    <button type="button" onclick="applyVibeChip('aggresive and chaotic records!')" class="px-3 py-1 rounded-full bg-gray-800/80 hover:bg-gray-700 text-gray-300 hover:text-white border border-gray-700/60 transition shadow-sm">⚡ Aggressive & Chaotic</button>
-                    <label class="ml-auto flex items-center gap-1.5 cursor-pointer select-none px-2 py-1 rounded-full border border-gray-700/60 hover:border-emerald-500/40 transition" title="LLM reranks the top candidates for higher relevance (slower, uses API)">
-                        <input type="checkbox" id="vibeRerankToggle" class="accent-emerald-500 h-3.5 w-3.5 cursor-pointer">
-                        <span class="text-gray-400 text-[10px] font-semibold">⚡ Deep Rerank</span>
-                    </label>
-                    <button type="button" onclick="executeVibeDiscovery()" id="vibeDiscoveryBtn" class="flex items-center gap-1 px-3 py-1 rounded-full bg-indigo-500/20 hover:bg-indigo-500/30 text-indigo-300 border border-indigo-500/40 transition text-[11px] font-bold shadow-sm" title="Hunt for real Spotify albums beyond your current crate matching this vibe">
-                        <span>🔭 Dig Beyond the Crate</span>
+                <!-- On-Demand Insights Trigger & Popover (APP-21 FR-9) -->
+                <div id="vibeInsightsRow" class="hidden relative flex justify-end mt-1.5">
+                    <button type="button" id="vibeInsightsBtn" onclick="toggleInsightsPopover()" aria-expanded="false" aria-controls="vibeInsightsPopover"
+                            class="text-xs text-gray-400 hover:text-white px-2 py-0.5 rounded-lg transition flex items-center gap-1" title="View dig insights">
+                        <span id="vibeInsightsIcon">ⓘ</span>
                     </button>
-                </div>
-
-                <!-- Active Intent Banner -->
-                <div id="vibeIntentBanner" class="hidden flex items-center justify-between p-2.5 rounded-2xl bg-emerald-500/10 border border-emerald-500/20 text-xs mt-3">
-                    <div class="flex items-center gap-2 flex-wrap text-emerald-300" id="vibeIntentBadges"></div>
-                    <button type="button" onclick="clearVibeSearch()" class="text-[11px] text-gray-400 hover:text-white underline ml-2 shrink-0">Reset to Full Crate</button>
+                    <div id="vibeInsightsPopover" class="hidden absolute right-0 top-full mt-1.5 z-30 w-80 sm:w-96 bg-[#0d1117] border border-gray-700/80 rounded-2xl p-3.5 shadow-2xl text-xs text-gray-300 space-y-2"></div>
                 </div>
             </div>
-
-                    <!-- Discovery Results Section (APP-19B) — collapsible, full sleeve cards, below the default dig results -->
-        <div id="discoverySection" class="hidden mb-10">
-            <button type="button" onclick="toggleDiscoverySection()" class="w-full flex items-center justify-between gap-3 px-4 py-3 rounded-2xl bg-black/40 border border-indigo-500/30 hover:border-indigo-500/60 transition">
-                <div class="flex items-center gap-2 min-w-0">
-                    <h3 class="text-sm font-black text-white flex items-center gap-2 shrink-0">
-                        <span>🔍 Beyond the Crate</span>
-                        <span id="discoveryCountBadge" class="hidden text-[10px] font-mono font-bold px-2 py-0.5 rounded-full bg-indigo-500/20 text-indigo-300 border border-indigo-500/30"></span>
-                    </h3>
-                    <p id="discoverySubtext" class="text-xs text-gray-400 truncate">Real Spotify albums discovered from LLM world knowledge and catalog grounding</p>
-                </div>
-                <span id="discoveryChevron" class="text-gray-400 text-xs transition-transform shrink-0">▼</span>
-            </button>
-            <div id="discoveryBody" class="hidden pt-5">
-                <div id="discoveryContainer" class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6 gap-5"></div>
-            </div>
-        </div>
 
             <!-- Spotlight Section (Top 3 Curated Picks) -->
             <div class="mb-8">
@@ -378,6 +363,25 @@
                 <div id="spotlightContainer" class="grid grid-cols-1 md:grid-cols-3 gap-5"></div>
             </div>
 
+            <!-- Discovery Results Section (APP-19B / APP-21) — collapsed by default below Spotlight; expand = dig -->
+            <div id="discoverySection" class="hidden mb-8">
+                <button type="button" id="discoveryToggleBtn" onclick="toggleDiscoverySection()" aria-expanded="false" aria-controls="discoveryBody"
+                        class="w-full flex items-center justify-between gap-3 px-4 py-3 rounded-2xl bg-black/40 border border-indigo-500/30 hover:border-indigo-500/60 transition">
+                    <div class="flex items-center gap-2 min-w-0">
+                        <h3 class="text-sm font-black text-white flex items-center gap-2 shrink-0">
+                            <span>🔍 Beyond the Crate</span>
+                            <span id="discoveryCountBadge" class="hidden text-[10px] font-mono font-bold px-2 py-0.5 rounded-full bg-indigo-500/20 text-indigo-300 border border-indigo-500/30"></span>
+                        </h3>
+                        <p id="discoverySubtext" class="text-xs text-gray-400 truncate">Expand to hunt for real Spotify albums matching this vibe</p>
+                    </div>
+                    <span id="discoveryChevron" class="text-gray-400 text-xs transition-transform shrink-0">▼</span>
+                </button>
+                <div id="discoveryBody" class="hidden pt-5 space-y-5" aria-live="polite">
+                    <div id="discoverySpotlightContainer" class="grid grid-cols-1 md:grid-cols-3 gap-5"></div>
+                    <div id="discoveryContainer" class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6 gap-5"></div>
+                </div>
+            </div>
+
             <!-- Candidate Pool Grid -->
             <div>
                 <div class="flex items-center justify-between mb-4">
@@ -389,6 +393,12 @@
                     </div>
                 </div>
                 <div id="candidatePoolGrid" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-4"></div>
+                <div id="candidatePoolExpanderWrap" class="hidden mt-5 text-center">
+                    <button type="button" id="candidatePoolExpanderBtn" onclick="expandCandidatePool()"
+                            class="text-xs font-semibold text-gray-400 hover:text-white px-4 py-2 rounded-xl border border-gray-800 hover:border-gray-600 transition">
+                        Show all matches
+                    </button>
+                </div>
             </div>
         </div>
 
@@ -901,6 +911,10 @@
             `).join('');
         }
 
+        function expandCandidatePool() {
+            renderCandidatePool(currentCandidateAlbums || [], true);
+        }
+
         function onUnownedFilterChange() {
             const query = document.getElementById("unownedSearchInput").value.toLowerCase().trim();
             filteredUnowned = UNOWNED_ALBUMS.filter(a => {
@@ -1079,6 +1093,10 @@
                     </div>
                 </div>
             `).join('');
+        }
+
+        function expandCandidatePool() {
+            renderCandidatePool(currentCandidateAlbums || [], true);
         }
 
         let currentPlatformFilter = 'all';
@@ -1958,19 +1976,35 @@
             }).join('');
         }
 
-        function renderCandidatePool(albums) {
+        const CANDIDATE_POOL_CAP = 12;
+
+        function renderCandidatePool(albums, showAll = false) {
             currentCandidateAlbums = albums;
             const grid = document.getElementById('candidatePoolGrid');
             if (!grid) return;
             const subtext = document.getElementById('candidateSubtext');
             if (subtext) subtext.innerText = `${albums.length} more matching records`;
 
+            const expanderWrap = document.getElementById('candidatePoolExpanderWrap');
+            const expanderBtn = document.getElementById('candidatePoolExpanderBtn');
+
             if (albums.length === 0) {
                 grid.innerHTML = '<div class="col-span-full py-6 text-center text-gray-600 text-xs">No further candidate records in this pool.</div>';
+                if (expanderWrap) expanderWrap.classList.add('hidden');
                 return;
             }
 
-            grid.innerHTML = albums.map((a, index) => `
+            const visibleAlbums = showAll ? albums : albums.slice(0, CANDIDATE_POOL_CAP);
+            if (expanderWrap && expanderBtn) {
+                if (!showAll && albums.length > CANDIDATE_POOL_CAP) {
+                    expanderBtn.innerText = `Show all ${albums.length} matches`;
+                    expanderWrap.classList.remove('hidden');
+                } else {
+                    expanderWrap.classList.add('hidden');
+                }
+            }
+
+            grid.innerHTML = visibleAlbums.map((a, index) => `
                 <div class="group relative flex flex-col cursor-pointer"
                      onmouseenter="onCardHover('${a.album_artist_name.replace(/'/g, "\\'")}', '${a.album_name.replace(/'/g, "\\'")}', '${a.album_url}', this)"
                      onmouseleave="onCardLeave(this)"
@@ -2002,9 +2036,146 @@
             `).join('');
         }
 
+        function expandCandidatePool() {
+            renderCandidatePool(currentCandidateAlbums || [], true);
+        }
+
         let isVibeSearchActive = false;
         let lastVibeResults = [];
         let lastVibeIntent = null;
+        let lastVibeMeta = null;
+        let hasSuccessfulDigThisSession = false;
+        let presetActiveIdx = -1;
+        let discoveryResolvedQuery = null;
+        let discoveryRequestToken = 0;
+
+        function openPresetDropdown() {
+            const dd = document.getElementById("vibePresetDropdown");
+            const inputEl = document.getElementById("vibeSearchInput");
+            if (!dd || !inputEl) return;
+            dd.classList.remove("hidden");
+            inputEl.setAttribute("aria-expanded", "true");
+            presetActiveIdx = -1;
+        }
+
+        function closePresetDropdown() {
+            const dd = document.getElementById("vibePresetDropdown");
+            const inputEl = document.getElementById("vibeSearchInput");
+            if (dd) dd.classList.add("hidden");
+            if (inputEl) inputEl.setAttribute("aria-expanded", "false");
+            presetActiveIdx = -1;
+        }
+
+        function onVibeInputFocus() {
+            const inputEl = document.getElementById("vibeSearchInput");
+            if (inputEl && !inputEl.value.trim()) {
+                openPresetDropdown();
+            }
+        }
+
+        function onVibeInputChange() {
+            const inputEl = document.getElementById("vibeSearchInput");
+            const clearBtn = document.getElementById("vibeClearBtn");
+            const hasText = Boolean(inputEl && inputEl.value.trim());
+            if (clearBtn) clearBtn.classList.toggle("hidden", !hasText);
+            if (hasText) {
+                closePresetDropdown();
+            } else {
+                openPresetDropdown();
+            }
+        }
+
+        function onVibeInputKeydown(event) {
+            const dd = document.getElementById("vibePresetDropdown");
+            const isOpen = dd && !dd.classList.contains("hidden");
+            if (event.key === "Escape") {
+                closePresetDropdown();
+                return;
+            }
+            if (isOpen && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
+                event.preventDefault();
+                const opts = Array.from(dd.querySelectorAll(".vibe-preset-opt"));
+                if (!opts.length) return;
+                presetActiveIdx = event.key === "ArrowDown"
+                    ? (presetActiveIdx + 1) % opts.length
+                    : (presetActiveIdx - 1 + opts.length) % opts.length;
+                opts.forEach((el, i) => el.classList.toggle("ring-1", i === presetActiveIdx));
+                opts.forEach((el, i) => el.classList.toggle("ring-emerald-500", i === presetActiveIdx));
+                return;
+            }
+            if (event.key === "Enter") {
+                if (isOpen && presetActiveIdx >= 0) {
+                    const opts = Array.from(dd.querySelectorAll(".vibe-preset-opt"));
+                    if (opts[presetActiveIdx]) {
+                        event.preventDefault();
+                        applyVibeChip(opts[presetActiveIdx].dataset.prompt);
+                        return;
+                    }
+                }
+                closePresetDropdown();
+                executeVibeSearch();
+            }
+        }
+
+        function renderInsightsPopover() {
+            const row = document.getElementById("vibeInsightsRow");
+            const btn = document.getElementById("vibeInsightsBtn");
+            const icon = document.getElementById("vibeInsightsIcon");
+            const pop = document.getElementById("vibeInsightsPopover");
+            if (!row || !btn || !icon || !pop) return;
+
+            if (!isVibeSearchActive || !lastVibeMeta) {
+                row.classList.add("hidden");
+                pop.classList.add("hidden");
+                btn.setAttribute("aria-expanded", "false");
+                return;
+            }
+
+            row.classList.remove("hidden");
+            const isFallback = Boolean(lastVibeMeta.fallback);
+            icon.textContent = isFallback ? "⚠" : "ⓘ";
+            btn.classList.toggle("text-amber-400", isFallback);
+            btn.classList.toggle("text-gray-400", !isFallback);
+            btn.setAttribute("aria-label", isFallback ? "Ranked with the backup engine this time" : "View dig insights");
+            btn.title = isFallback ? "Ranked with the backup engine this time" : "View dig insights";
+
+            const intent = lastVibeIntent || {};
+            const chips = [];
+            if (intent.label) chips.push(`<span class="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 font-bold border border-emerald-500/30">🏷️ ${intent.label}</span>`);
+            if (intent.decade_range) chips.push(`<span class="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 font-bold border border-emerald-500/30">📼 ${intent.decade_range[0]}s</span>`);
+            if (intent.telemetry_scope) chips.push(`<span class="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 font-bold border border-emerald-500/30">🔥 ${intent.telemetry_scope}</span>`);
+            if (intent.critical_acclaim) chips.push(`<span class="px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 font-bold border border-amber-500/30">⭐ Acclaimed</span>`);
+            if (intent.intensity_mode) chips.push(`<span class="px-2 py-0.5 rounded bg-rose-500/20 text-rose-300 font-bold border border-rose-500/30">⚡ ${intent.intensity_mode}</span>`);
+            if (intent.macro_genres && intent.macro_genres.length > 0) chips.push(`<span class="px-2 py-0.5 rounded bg-purple-500/20 text-purple-300 font-bold border border-purple-500/30">🎵 ${intent.macro_genres.join(', ')}</span>`);
+            if (intent.artist) chips.push(`<span class="px-2 py-0.5 rounded bg-blue-500/20 text-blue-300 font-bold border border-blue-500/30">👤 ${intent.artist}</span>`);
+
+            const engineLine = lastVibeMeta.engine
+                ? `Engine: <span class="text-white font-mono">${lastVibeMeta.engine}${lastVibeMeta.cached ? ' · cached' : ''}</span>`
+                : '';
+            const queryLine = intent.clean_vibe_query
+                ? `<div class="text-gray-400">Expanded query: <span class="italic text-gray-200">"${intent.clean_vibe_query}"</span></div>`
+                : '';
+            const fallbackLine = isFallback
+                ? `<div class="p-2 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-300">⚠ Ranked with the backup engine — precise vibe matching was briefly unavailable${lastVibeMeta.fallback_reason ? ` <span class="block text-[10px] text-amber-400/80 font-mono mt-0.5">${lastVibeMeta.fallback_reason}</span>` : ''}</div>`
+                : '';
+
+            pop.innerHTML = `
+                <div class="font-bold text-emerald-400">Matched intent</div>
+                ${chips.length ? `<div class="flex flex-wrap gap-1.5">${chips.join('')}</div>` : '<div class="text-gray-500">Semantic vector match</div>'}
+                ${queryLine}
+                ${engineLine ? `<div class="text-gray-400">${engineLine}</div>` : ''}
+                ${fallbackLine}
+            `;
+        }
+
+        function toggleInsightsPopover(forceState) {
+            const pop = document.getElementById("vibeInsightsPopover");
+            const btn = document.getElementById("vibeInsightsBtn");
+            if (!pop || !btn) return;
+            const open = (forceState === undefined) ? pop.classList.contains("hidden") : Boolean(forceState);
+            pop.classList.toggle("hidden", !open);
+            btn.setAttribute("aria-expanded", open ? "true" : "false");
+        }
 
         async function executeVibeSearch() {
             const inputEl = document.getElementById("vibeSearchInput");
@@ -2015,42 +2186,47 @@
                 return;
             }
 
+            closePresetDropdown();
+            toggleInsightsPopover(false);
+
             const digBtn = document.getElementById("vibeDigBtn");
             const clearBtn = document.getElementById("vibeClearBtn");
             if (digBtn) digBtn.innerHTML = `<span>⏳ Digging...</span>`;
             if (clearBtn) clearBtn.classList.remove("hidden");
 
             try {
-                const rerankOn = document.getElementById("vibeRerankToggle")?.checked;
-                const modeParam = rerankOn ? "&mode=rerank" : "";
-                const res = await fetch(`/beta/api/crate/vibe-search?q=${encodeURIComponent(query)}&limit=48${modeParam}`);
+                const res = await fetch(`/beta/api/crate/vibe-search?q=${encodeURIComponent(query)}&limit=48`);
                 const data = await res.json();
 
                 if (data.results && data.results.length > 0) {
                     isVibeSearchActive = true;
+                    hasSuccessfulDigThisSession = true;
                     lastVibeResults = data.results;
                     lastVibeIntent = data.detected_intent || null;
+                    lastVibeMeta = {
+                        engine: data.engine || null,
+                        cached: Boolean(data.cached),
+                        fallback: Boolean(data.fallback),
+                        fallback_reason: data.fallback_reason || null,
+                    };
 
-                    // Display intent banner
-                    const banner = document.getElementById("vibeIntentBanner");
-                    const badgesContainer = document.getElementById("vibeIntentBadges");
-                    if (banner && badgesContainer && data.detected_intent) {
-                        const intent = data.detected_intent;
-                        const chips = [];
-                        if (intent.label) chips.push(`<span class="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 font-bold border border-emerald-500/30">🏷️ ${intent.label}</span>`);
-                        if (intent.decade_range) chips.push(`<span class="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 font-bold border border-emerald-500/30">📼 ${intent.decade_range[0]}s</span>`);
-                        if (intent.telemetry_scope) chips.push(`<span class="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 font-bold border border-emerald-500/30">🔥 ${intent.telemetry_scope}</span>`);
-                        if (intent.critical_acclaim) chips.push(`<span class="px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 font-bold border border-amber-500/30">⭐ Acclaimed</span>`);
-                        if (intent.intensity_mode) chips.push(`<span class="px-2 py-0.5 rounded bg-rose-500/20 text-rose-300 font-bold border border-rose-500/30">⚡ ${intent.intensity_mode}</span>`);
-                        if (intent.macro_genres && intent.macro_genres.length > 0) chips.push(`<span class="px-2 py-0.5 rounded bg-purple-500/20 text-purple-300 font-bold border border-purple-500/30">🎵 ${intent.macro_genres.join(', ')}</span>`);
-                        if (intent.artist) chips.push(`<span class="px-2 py-0.5 rounded bg-blue-500/20 text-blue-300 font-bold border border-blue-500/30">👤 ${intent.artist}</span>`);
-                        if (intent.clean_vibe_query) chips.push(`<span class="text-gray-300 italic">"${intent.clean_vibe_query}"</span>`);
-                        if (data.engine) chips.push(`<span class="px-2 py-0.5 rounded bg-gray-800/80 text-gray-300 border border-gray-700/60" title="Search engine that served this result">🤖 ${data.engine}${data.cached ? ' · cached' : ''}</span>`);
-                        if (data.fallback) chips.push(`<span class="px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/30" title="${data.fallback_reason || 'LLM unavailable'}">⚠️ LLM fallback</span>`);
+                    renderInsightsPopover();
 
-                        badgesContainer.innerHTML = `<span class="font-bold text-emerald-400">🔮 Matched Vibe:</span> ${chips.join(' ')}`;
-                        banner.classList.remove("hidden");
-                    }
+                    // Re-arm Beyond the Crate row (collapsed by default below Spotlight)
+                    discoveryResolvedQuery = null;
+                    discoveryRequestToken++;
+                    lastDiscoveryResults = [];
+                    const discSection = document.getElementById("discoverySection");
+                    const discSubtext = document.getElementById("discoverySubtext");
+                    const discBadge = document.getElementById("discoveryCountBadge");
+                    const discSpot = document.getElementById("discoverySpotlightContainer");
+                    const discGrid = document.getElementById("discoveryContainer");
+                    if (discSection) discSection.classList.remove("hidden");
+                    if (discSubtext) discSubtext.innerText = `Expand to hunt for real Spotify albums matching "${query}"`;
+                    if (discBadge) discBadge.classList.add("hidden");
+                    if (discSpot) discSpot.innerHTML = "";
+                    if (discGrid) discGrid.innerHTML = "";
+                    toggleDiscoverySection(false);
 
                     const poolText = document.getElementById('poolCountText');
                     if (poolText) poolText.innerText = `${data.results.length} Vibe Matches for "${query}"`;
@@ -2058,8 +2234,10 @@
                     const topPicks = data.results.slice(0, 3);
                     const remainingPool = data.results.slice(3, 48);
                     renderSpotlight(topPicks);
-                    renderCandidatePool(remainingPool);
+                    renderCandidatePool(remainingPool, false);
                 } else {
+                    const discSection = document.getElementById("discoverySection");
+                    if (discSection) discSection.classList.add("hidden");
                     alert(`No records in your crate matched vibe "${query}". Try another description!`);
                 }
             } catch (err) {
@@ -2073,6 +2251,7 @@
             const inputEl = document.getElementById("vibeSearchInput");
             if (inputEl) {
                 inputEl.value = promptText;
+                closePresetDropdown();
                 executeVibeSearch();
             }
         }
@@ -2081,17 +2260,24 @@
             isVibeSearchActive = false;
             lastVibeResults = [];
             lastVibeIntent = null;
+            lastVibeMeta = null;
+            discoveryResolvedQuery = null;
+            discoveryRequestToken++;
+            lastDiscoveryResults = [];
             const inputEl = document.getElementById("vibeSearchInput");
             if (inputEl) inputEl.value = '';
             const clearBtn = document.getElementById("vibeClearBtn");
             if (clearBtn) clearBtn.classList.add("hidden");
-            const banner = document.getElementById("vibeIntentBanner");
-            if (banner) banner.classList.add("hidden");
+            renderInsightsPopover();
             const discSection = document.getElementById("discoverySection");
             if (discSection) discSection.classList.add("hidden");
             toggleDiscoverySection(false);
             const discCountBadge = document.getElementById("discoveryCountBadge");
             if (discCountBadge) discCountBadge.classList.add("hidden");
+            const discSpot = document.getElementById("discoverySpotlightContainer");
+            const discGrid = document.getElementById("discoveryContainer");
+            if (discSpot) discSpot.innerHTML = "";
+            if (discGrid) discGrid.innerHTML = "";
             runRecommender();
         }
 
@@ -2099,82 +2285,107 @@
             const inputEl = document.getElementById("vibeSearchInput");
             if (!inputEl) return;
             const query = inputEl.value.trim();
-            if (!query) {
-                alert("Please enter a vibe description first!");
-                return;
-            }
+            if (!query) return;
 
-            const discBtn = document.getElementById("vibeDiscoveryBtn");
-            const discSection = document.getElementById("discoverySection");
+            const token = ++discoveryRequestToken;
+            const discSpot = document.getElementById("discoverySpotlightContainer");
             const discContainer = document.getElementById("discoveryContainer");
             const discSubtext = document.getElementById("discoverySubtext");
 
-            if (discBtn) discBtn.innerHTML = `<span>🔭 Hunting...</span>`;
-            if (discSection) discSection.classList.remove("hidden");
-            toggleDiscoverySection(true);
-            if (discContainer) discContainer.innerHTML = `<div class="col-span-3 py-10 text-center text-indigo-400 text-xs animate-pulse">🔍 Hunting beyond your crate for real Spotify albums matching "${query}"...</div>`;
+            if (discSpot) discSpot.innerHTML = "";
+            if (discContainer) discContainer.innerHTML = `<div class="col-span-full py-10 text-center text-indigo-400 text-xs animate-pulse">🔍 Hunting beyond your crate for real Spotify albums matching "${query}"...</div>`;
 
             try {
-                const discBtnOriginal = discBtn ? discBtn.innerHTML : null;
                 let data = null;
                 let polls = 0;
                 while (true) {
-                    const res = await fetch(`/beta/api/crate/vibe-discovery?q=${encodeURIComponent(query)}&limit=12`);
+                    const res = await fetch(`/beta/api/crate/vibe-discovery?q=${encodeURIComponent(query)}&limit=12&rerank=1`);
+                    if (token !== discoveryRequestToken) return;
                     data = await res.json();
                     if (res.status !== 202 || !data.pending || polls >= 8) break;
                     polls++;
-                    if (discContainer) discContainer.innerHTML = `<div class="col-span-3 py-10 text-center text-indigo-400 text-xs animate-pulse">${String.fromCodePoint(0x1F50D)} Hunting beyond your crate\u2026</div>`;
+                    if (discContainer) discContainer.innerHTML = `<div class="col-span-full py-10 text-center text-indigo-400 text-xs animate-pulse">${String.fromCodePoint(0x1F50D)} Hunting beyond your crate\u2026</div>`;
                     await new Promise(r => setTimeout(r, 1000));
+                    if (token !== discoveryRequestToken) return;
                 }
                 if (data.pending) {
-                    if (discContainer) discContainer.innerHTML = `<div class="col-span-3 py-10 text-center text-gray-400 text-xs">Still digging \u2014 the hunt is taking longer than expected. Try again in a moment.</div>`;
-                    if (discBtn && discBtnOriginal) discBtn.innerHTML = discBtnOriginal;
+                    if (discContainer) discContainer.innerHTML = `<div class="col-span-full py-10 text-center text-gray-400 text-xs">Still digging \u2014 the hunt is taking longer than expected. Try again in a moment.</div>`;
                     return;
                 }
+                discoveryResolvedQuery = query;
                 if (data.crate_fallback) {
                     const chip = data.banner || "Discovery unavailable \u2014 showing crate matches";
                     if (discSubtext) discSubtext.innerText = chip;
-                    if (discContainer) discContainer.innerHTML = `<div class="col-span-3 py-6 px-4 text-center text-amber-300 text-xs bg-amber-500/10 border border-amber-500/30 rounded-2xl">${String.fromCodePoint(0x1F50D)} ${chip}</div>`;
-                    if (discBtn && discBtnOriginal) discBtn.innerHTML = discBtnOriginal;
+                    if (discContainer) discContainer.innerHTML = `<div class="col-span-full py-6 px-4 text-center text-amber-300 text-xs bg-amber-500/10 border border-amber-500/30 rounded-2xl">${String.fromCodePoint(0x1F50D)} ${chip}</div>`;
                     return;
                 }
                 lastDiscoveryResults = data.results || [];
-
-                if (discBtn) discBtn.innerHTML = `<span>🔭 Dig Beyond the Crate</span>`;
 
                 if (data.results && data.results.length > 0) {
                     const yld = (data.yield !== undefined) ? ` (yield: ${(data.yield * 100).toFixed(0)}%)` : '';
                     if (discSubtext) discSubtext.innerText = `Found ${data.results.length} discovered albums${yld}`;
                     const countBadge = document.getElementById("discoveryCountBadge");
                     if (countBadge) { countBadge.innerText = `${data.results.length} albums`; countBadge.classList.remove("hidden"); }
-                    discContainer.innerHTML = data.results.map((r, idx) => `
-                        <div class="group relative flex flex-col cursor-pointer"
-                             onmouseenter="onCardHoverIdx(${idx}, this)"
-                             onmouseleave="onCardLeave(this)"
-                             onclick='openDiscoveryAlbum(${idx})'>
-                            <div class="aspect-square w-full rounded-2xl overflow-hidden bg-gray-900 border border-indigo-500/40 sleeve-shadow transition duration-300 group-hover:scale-[1.03] group-hover:border-indigo-500/70 relative">
-                                <img src="${r.album_image_url || '/static/images/default_cover.png'}" alt="${r.album_name}" class="w-full h-full object-cover">
-                                <div class="absolute top-2 left-2 opacity-0 group-hover:opacity-100 transition-opacity duration-200 bg-indigo-500/85 backdrop-blur-md rounded-lg px-1.5 py-1 border border-white/10 shadow text-[10px] font-bold text-white select-none" title="Discovered beyond your crate">🔍</div>
-                                <div class="audio-pulse hidden absolute bottom-2 right-2 bg-black/80 backdrop-blur-md rounded-full px-2 py-1 flex items-end gap-0.5 h-4 border border-emerald-500/40">
-                                    <span class="w-0.5 bg-emerald-400 wave-bar"></span>
-                                    <span class="w-0.5 bg-emerald-400 wave-bar"></span>
-                                    <span class="w-0.5 bg-emerald-400 wave-bar"></span>
+
+                    const topThree = data.results.slice(0, 3);
+                    const rest = data.results.slice(3, 12);
+
+                    if (discSpot) {
+                        discSpot.innerHTML = topThree.map((r, idx) => `
+                            <div class="group relative flex flex-col cursor-pointer bg-[#12161d] rounded-2xl p-3 border border-indigo-500/30 hover:border-indigo-400/70 transition shadow-lg"
+                                 onmouseenter="onCardHoverIdx(${idx}, this)"
+                                 onmouseleave="onCardLeave(this)"
+                                 onclick='openDiscoveryAlbum(${idx})'>
+                                <div class="aspect-square w-full rounded-xl overflow-hidden bg-gray-900 relative">
+                                    <img src="${r.album_image_url || '/static/images/default_cover.png'}" alt="${r.album_name}" class="w-full h-full object-cover group-hover:scale-[1.03] transition duration-300">
+                                    <div class="absolute top-2 left-2 opacity-0 group-hover:opacity-100 transition-opacity duration-200 bg-indigo-500/85 backdrop-blur-md rounded-lg px-1.5 py-1 border border-white/10 shadow text-[10px] font-bold text-white select-none" title="Discovered beyond your crate">🔍</div>
+                                    <div class="audio-pulse hidden absolute bottom-2 right-2 bg-black/80 backdrop-blur-md rounded-full px-2 py-1 flex items-end gap-0.5 h-4 border border-emerald-500/40">
+                                        <span class="w-0.5 bg-emerald-400 wave-bar"></span>
+                                        <span class="w-0.5 bg-emerald-400 wave-bar"></span>
+                                        <span class="w-0.5 bg-emerald-400 wave-bar"></span>
+                                    </div>
+                                </div>
+                                <div class="mt-3 px-0.5">
+                                    <h4 class="text-sm font-black text-white truncate group-hover:text-indigo-400 transition" title="${r.album_name}">${r.album_name}</h4>
+                                    <p class="text-xs text-gray-400 truncate" title="${r.album_artist_name}">${r.album_artist_name || ''}</p>
+                                    <p class="text-[11px] text-indigo-300/90 italic line-clamp-2 mt-1" title="${r.llm_reason || ''}">${r.llm_reason || r.release_year || ''}</p>
                                 </div>
                             </div>
-                            <div class="mt-2.5 px-0.5">
-                                <h4 class="text-xs font-bold text-white truncate group-hover:text-indigo-400 transition" title="${r.album_name}">${r.album_name}</h4>
-                                <p class="text-[11px] text-gray-400 truncate" title="${r.album_artist_name}">${r.album_artist_name || ''}</p>
-                                <p class="text-[10px] text-indigo-300/80 italic truncate mt-0.5" title="${r.llm_reason}">${r.llm_reason || r.release_year || ''}</p>
-                            </div>
-                        </div>
-                    `).join('');
+                        `).join('');
+                    }
+
+                    if (discContainer) {
+                        discContainer.innerHTML = rest.map((r, offset) => {
+                            const idx = offset + 3;
+                            return `
+                            <div class="group relative flex flex-col cursor-pointer"
+                                 onmouseenter="onCardHoverIdx(${idx}, this)"
+                                 onmouseleave="onCardLeave(this)"
+                                 onclick='openDiscoveryAlbum(${idx})'>
+                                <div class="aspect-square w-full rounded-2xl overflow-hidden bg-gray-900 border border-indigo-500/40 sleeve-shadow transition duration-300 group-hover:scale-[1.03] group-hover:border-indigo-500/70 relative">
+                                    <img src="${r.album_image_url || '/static/images/default_cover.png'}" alt="${r.album_name}" class="w-full h-full object-cover">
+                                    <div class="absolute top-2 left-2 opacity-0 group-hover:opacity-100 transition-opacity duration-200 bg-indigo-500/85 backdrop-blur-md rounded-lg px-1.5 py-1 border border-white/10 shadow text-[10px] font-bold text-white select-none" title="Discovered beyond your crate">🔍</div>
+                                    <div class="audio-pulse hidden absolute bottom-2 right-2 bg-black/80 backdrop-blur-md rounded-full px-2 py-1 flex items-end gap-0.5 h-4 border border-emerald-500/40">
+                                        <span class="w-0.5 bg-emerald-400 wave-bar"></span>
+                                        <span class="w-0.5 bg-emerald-400 wave-bar"></span>
+                                        <span class="w-0.5 bg-emerald-400 wave-bar"></span>
+                                    </div>
+                                </div>
+                                <div class="mt-2.5 px-0.5">
+                                    <h4 class="text-xs font-bold text-white truncate group-hover:text-indigo-400 transition" title="${r.album_name}">${r.album_name}</h4>
+                                    <p class="text-[11px] text-gray-400 truncate" title="${r.album_artist_name}">${r.album_artist_name || ''}</p>
+                                    <p class="text-[10px] text-indigo-300/80 italic truncate mt-0.5" title="${r.llm_reason}">${r.llm_reason || r.release_year || ''}</p>
+                                </div>
+                            </div>`;
+                        }).join('');
+                    }
                 } else {
-                    discContainer.innerHTML = `<div class="col-span-3 py-10 text-center text-gray-400 text-xs">Couldn't ground enough real albums for this vibe — try a different phrasing.</div>`;
+                    if (discContainer) discContainer.innerHTML = `<div class="col-span-full py-10 text-center text-gray-400 text-xs">Couldn't ground enough real albums for this vibe — try a different phrasing.</div>`;
                 }
             } catch (err) {
+                if (token !== discoveryRequestToken) return;
                 console.error("Discovery error:", err);
-                if (discBtn) discBtn.innerHTML = `<span>🔭 Dig Beyond the Crate</span>`;
-                if (discContainer) discContainer.innerHTML = `<div class="col-span-3 py-10 text-center text-rose-400 text-xs">Discovery search failed. Please try again.</div>`;
+                if (discContainer) discContainer.innerHTML = `<div class="col-span-full py-10 text-center text-rose-400 text-xs">Discovery search failed. Please try again.</div>`;
             }
         }
 
@@ -2193,11 +2404,51 @@
         function toggleDiscoverySection(forceState) {
             const body = document.getElementById("discoveryBody");
             const chevron = document.getElementById("discoveryChevron");
+            const toggleBtn = document.getElementById("discoveryToggleBtn");
             if (!body) return;
             const expand = (forceState === undefined) ? body.classList.contains("hidden") : Boolean(forceState);
             body.classList.toggle("hidden", !expand);
             if (chevron) chevron.style.transform = expand ? "rotate(180deg)" : "rotate(0deg)";
+            if (toggleBtn) toggleBtn.setAttribute("aria-expanded", expand ? "true" : "false");
+
+            if (expand && forceState === undefined) {
+                const currentQuery = (document.getElementById("vibeSearchInput")?.value || "").trim();
+                if (currentQuery && discoveryResolvedQuery !== currentQuery) {
+                    executeVibeDiscovery();
+                }
+            }
         }
+
+        // First-visit preset auto-open + global Esc / outside-click / 'i' shortcut
+        document.addEventListener("DOMContentLoaded", () => {
+            const inputEl = document.getElementById("vibeSearchInput");
+            if (inputEl && !hasSuccessfulDigThisSession && !inputEl.value.trim()) {
+                openPresetDropdown();
+            }
+        });
+        document.addEventListener("click", (e) => {
+            const inputEl = document.getElementById("vibeSearchInput");
+            const dd = document.getElementById("vibePresetDropdown");
+            if (dd && inputEl && !dd.contains(e.target) && e.target !== inputEl) {
+                closePresetDropdown();
+            }
+            const pop = document.getElementById("vibeInsightsPopover");
+            const insBtn = document.getElementById("vibeInsightsBtn");
+            if (pop && insBtn && !pop.contains(e.target) && !insBtn.contains(e.target)) {
+                toggleInsightsPopover(false);
+            }
+        });
+        document.addEventListener("keydown", (e) => {
+            if (e.key === "Escape") {
+                closePresetDropdown();
+                toggleInsightsPopover(false);
+            } else if (e.key === "i" && !e.metaKey && !e.ctrlKey && !e.altKey) {
+                const tag = (document.activeElement?.tagName || "").toLowerCase();
+                if (tag !== "input" && tag !== "textarea" && isVibeSearchActive) {
+                    toggleInsightsPopover();
+                }
+            }
+        });
 
         async function saveDiscoveredAlbum(albumId, albumName) {
             try {
