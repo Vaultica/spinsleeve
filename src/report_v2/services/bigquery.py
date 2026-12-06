@@ -9,14 +9,20 @@ from google.cloud import bigquery
 from app_config import PROJECT_ID, DATASET_V2, PLAYBACK_HISTORY_TABLE, logger
 
 
+_bq_client = None
+
+
 def get_bigquery_client():
-    return bigquery.Client(project=PROJECT_ID)
+    global _bq_client
+    if _bq_client is None:
+        _bq_client = bigquery.Client(project=PROJECT_ID)
+    return _bq_client
 
 
 def rematerialize_user_albums_features(bq_client):
     """Materializes the dynamic user_albums_features view into a clustered physical table (INFRA-03a) with canonical album key deduplication."""
     logger.info("Materializing %s.user_albums_features_table...", DATASET_V2)
-    remat_q = f"""
+    remat_q = rf"""
     CREATE OR REPLACE TABLE `{PROJECT_ID}.{DATASET_V2}.user_albums_features_table`
     CLUSTER BY user_id AS
     WITH album_plays_by_id AS (
@@ -39,40 +45,76 @@ def rematerialize_user_albums_features(bq_client):
       FROM `{PROJECT_ID}.{DATASET_V2}.playback_history`
       GROUP BY user_id, norm_album_name, norm_artist_name
     ),
+    album_plays_by_canonical AS (
+      SELECT 
+        user_id,
+        CONCAT(
+          LOWER(TRIM(artist_name)), 
+          '::', 
+          REGEXP_REPLACE(
+            TRIM(
+              REGEXP_REPLACE(
+                REGEXP_REPLACE(
+                  REGEXP_REPLACE(
+                    LOWER(TRIM(album_name)),
+                    r'\s*\([^)]*?\b(?:deluxe|remastered|anniversary|edition|version|reissue|expanded|collector|live|acoustic|mono|stereo|remix|mix|archive collection|archive|super deluxe|remaster|ultimate edition)\b[^)]*\)',
+                    ''
+                  ),
+                  r'\s*\[[^\]]*?\b(?:deluxe|remastered|anniversary|edition|version|reissue|expanded|collector|live|acoustic|mono|stereo|remix|mix|archive collection|archive|super deluxe|remaster|ultimate edition)\b[^\]]*\]',
+                  ''
+                ),
+                r'\s*-\s*(?:deluxe|remastered|anniversary|edition|version|reissue|expanded|collector|live|acoustic|mono|stereo|remix|mix|archive collection|archive|super deluxe|remaster).*$',
+                ''
+              )
+            ),
+            '[[:space:]]+', ' '
+          )
+        ) as canonical_album_key,
+        COUNT(*) as track_plays_by_canonical,
+        COUNTIF(played_at >= TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 30 DAY)) as track_plays_by_canonical_30d
+      FROM `{PROJECT_ID}.{DATASET_V2}.playback_history`
+      GROUP BY user_id, canonical_album_key
+    ),
     raw_albums AS (
       SELECT 
-        a.*,
+        * EXCEPT(base_norm_name),
+        CONCAT(LOWER(TRIM(artist_name)), '::', base_norm_name) as norm_canonical_key,
         ROW_NUMBER() OVER(
-          PARTITION BY a.user_id, CONCAT(
-            LOWER(TRIM(a.artist_name)), 
-            '::', 
+          PARTITION BY user_id, CONCAT(LOWER(TRIM(artist_name)), '::', base_norm_name)
+          ORDER BY 
+            CASE WHEN base_norm_name = LOWER(TRIM(album_name)) THEN 0 ELSE 1 END ASC,
+            CASE 
+              WHEN STARTS_WITH(album_id, 'am_mock_') OR STARTS_WITH(album_id, 'mock_') THEN 3
+              WHEN image_url IS NOT NULL AND image_url != "" THEN 1 
+              ELSE 2 
+            END ASC,
+            added_at DESC
+        ) as dedupe_rank
+      FROM (
+        SELECT 
+          a.*,
+          REGEXP_REPLACE(
             TRIM(
               REGEXP_REPLACE(
                 REGEXP_REPLACE(
                   REGEXP_REPLACE(
                     LOWER(TRIM(a.album_name)),
-                    r'\s*\((?:deluxe|remastered|anniversary|edition|version|reissue|expanded|collector|live|acoustic|mono|stereo|remix|archive collection|archive|super deluxe|remaster|ultimate edition)[^)]*\)',
+                    r'\s*\([^)]*?\b(?:deluxe|remastered|anniversary|edition|version|reissue|expanded|collector|live|acoustic|mono|stereo|remix|mix|archive collection|archive|super deluxe|remaster|ultimate edition)\b[^)]*\)',
                     ''
                   ),
-                  r'\s*\[(?:deluxe|remastered|anniversary|edition|version|reissue|expanded|collector|live|acoustic|mono|stereo|remix|archive collection|archive|super deluxe|remaster|ultimate edition)[^\]]*\]',
+                  r'\s*\[[^\]]*?\b(?:deluxe|remastered|anniversary|edition|version|reissue|expanded|collector|live|acoustic|mono|stereo|remix|mix|archive collection|archive|super deluxe|remaster|ultimate edition)\b[^\]]*\]',
                   ''
                 ),
-                r'\s*-\s*(?:deluxe|remastered|anniversary|edition|version|reissue|expanded|collector|live|acoustic|mono|stereo|remix|archive collection|archive|super deluxe|remaster).*$',
+                r'\s*-\s*(?:deluxe|remastered|anniversary|edition|version|reissue|expanded|collector|live|acoustic|mono|stereo|remix|mix|archive collection|archive|super deluxe|remaster).*$',
                 ''
               )
-            )
-          )
-          ORDER BY 
-            CASE 
-              WHEN STARTS_WITH(a.album_id, 'am_mock_') OR STARTS_WITH(a.album_id, 'mock_') THEN 3
-              WHEN a.image_url IS NOT NULL AND a.image_url != "" THEN 1 
-              ELSE 2 
-            END ASC,
-            a.added_at DESC
-        ) as dedupe_rank
-      FROM `{PROJECT_ID}.{DATASET_V2}.user_saved_albums` a
-      WHERE COALESCE(a.tracks_total, 0) > 2
-        AND NOT (STARTS_WITH(a.album_id, 'am_mock_') OR STARTS_WITH(a.album_id, 'mock_'))
+            ),
+            '[[:space:]]+', ' '
+          ) as base_norm_name
+        FROM `{PROJECT_ID}.{DATASET_V2}.user_saved_albums` a
+        WHERE COALESCE(a.tracks_total, 0) > 2
+          AND NOT (STARTS_WITH(a.album_id, 'am_mock_') OR STARTS_WITH(a.album_id, 'mock_'))
+      )
     ),
     deduped AS (
       SELECT * FROM raw_albums WHERE dedupe_rank = 1
@@ -106,12 +148,12 @@ def rematerialize_user_albums_features(bq_client):
       d.label as album_label,
       d.image_url as album_image_url,
       d.genres as album_genres,
-      GREATEST(COALESCE(pid.track_plays_by_id, 0), COALESCE(pname.track_plays_by_name, 0)) as album_track_plays,
-      ROUND(GREATEST(COALESCE(pid.track_plays_by_id, 0), COALESCE(pname.track_plays_by_name, 0)) / NULLIF(d.tracks_total, 0), 1) as album_plays,
-      GREATEST(COALESCE(pid.track_plays_by_id_30d, 0), COALESCE(pname.track_plays_by_name_30d, 0)) as album_track_plays_30d,
-      ROUND(GREATEST(COALESCE(pid.track_plays_by_id_30d, 0), COALESCE(pname.track_plays_by_name_30d, 0)) / NULLIF(d.tracks_total, 0), 1) as album_plays_30d,
+      GREATEST(COALESCE(pid.track_plays_by_id, 0), COALESCE(pname.track_plays_by_name, 0), COALESCE(pcanon.track_plays_by_canonical, 0)) as album_track_plays,
+      ROUND(GREATEST(COALESCE(pid.track_plays_by_id, 0), COALESCE(pname.track_plays_by_name, 0), COALESCE(pcanon.track_plays_by_canonical, 0)) / NULLIF(d.tracks_total, 0), 1) as album_plays,
+      GREATEST(COALESCE(pid.track_plays_by_id_30d, 0), COALESCE(pname.track_plays_by_name_30d, 0), COALESCE(pcanon.track_plays_by_canonical_30d, 0)) as album_track_plays_30d,
+      ROUND(GREATEST(COALESCE(pid.track_plays_by_id_30d, 0), COALESCE(pname.track_plays_by_name_30d, 0), COALESCE(pcanon.track_plays_by_canonical_30d, 0)) / NULLIF(d.tracks_total, 0), 1) as album_plays_30d,
       CONCAT("https://open.spotify.com/album/", d.album_id) as album_url,
-      COALESCE(NULLIF(d.canonical_album_key, ''), CONCAT(LOWER(TRIM(d.artist_name)), '::', LOWER(TRIM(d.album_name)))) as canonical_album_key,
+      d.norm_canonical_key as canonical_album_key,
       e.pitchfork_score,
       e.metacritic_score,
       e.allmusic_score,
@@ -133,8 +175,11 @@ def rematerialize_user_albums_features(bq_client):
       ON d.user_id = pname.user_id 
       AND LOWER(TRIM(d.album_name)) = pname.norm_album_name
       AND LOWER(TRIM(d.artist_name)) = pname.norm_artist_name
+    LEFT JOIN album_plays_by_canonical pcanon
+      ON d.user_id = pcanon.user_id 
+      AND d.norm_canonical_key = pcanon.canonical_album_key
     LEFT JOIN golden_enriched e
-      ON COALESCE(NULLIF(d.canonical_album_key, ''), CONCAT(LOWER(TRIM(d.artist_name)), '::', LOWER(TRIM(d.album_name)))) = e.canonical_album_key
+      ON d.norm_canonical_key = e.canonical_album_key
     """
     try:
         job = bq_client.query(remat_q)

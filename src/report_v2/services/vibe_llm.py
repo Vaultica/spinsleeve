@@ -34,6 +34,7 @@ import json
 import time
 import math
 import logging
+import threading
 from typing import Any, Dict, List, Optional, Tuple
 
 import requests
@@ -424,16 +425,13 @@ def _heuristic_payload(user_id: str, query: str, scope: str, horizon: str, top_k
 def _run_llm_pipeline(user_id: str, query: str, scope: str, horizon: str,
                       provider: str, mode: str, top_k: int) -> Dict[str, Any]:
     from services.vibe_search import fetch_candidate_pool, extract_query_intent, search_user_crate
-    pool = fetch_candidate_pool(user_id, scope, horizon)
-    if not pool:
-        return _heuristic_payload(user_id, query, scope, horizon, top_k)
     caller = _PROVIDER_CALLERS[provider]
 
     if mode == "rerank":
         base_results, base_intent = search_user_crate(
             user_id, query, scope=scope, horizon=horizon,
             top_k=RERANK_POOL_SIZE,
-            candidate_pool=pool,
+            candidate_pool=fetch_candidate_pool(user_id, scope, horizon),
         )
         rows = [_compact_album_row(a) for a in base_results]
         valid_ids = {row["album_id"] for row in rows if row["album_id"]}
@@ -462,9 +460,25 @@ def _run_llm_pipeline(user_id: str, query: str, scope: str, horizon: str,
             "cached": False,
         }
 
-    heuristic_intent = extract_query_intent(query, catalog=pool)
     user_prompt = f"Vibe request: {query}\nLibrary scope: {scope}\nTime horizon: {horizon}"
-    llm_intent = validate_compiler_intent(caller("compiler", _COMPILER_SYSTEM_PROMPT, user_prompt))
+    llm_result: Dict[str, Any] = {}
+
+    def _call_compiler() -> None:
+        try:
+            llm_result["intent"] = caller("compiler", _COMPILER_SYSTEM_PROMPT, user_prompt)
+        except Exception as e:
+            llm_result["error"] = e
+
+    compiler_thread = threading.Thread(target=_call_compiler, name="vibe-compiler", daemon=True)
+    compiler_thread.start()
+    pool = fetch_candidate_pool(user_id, scope, horizon)
+    if not pool:
+        return _heuristic_payload(user_id, query, scope, horizon, top_k)
+    heuristic_intent = extract_query_intent(query, catalog=pool)
+    compiler_thread.join()
+    if "error" in llm_result:
+        raise llm_result["error"]
+    llm_intent = validate_compiler_intent(llm_result["intent"])
     merged_intent = _merge_intents(heuristic_intent, llm_intent)
     results, intent = search_user_crate(
         user_id, query, scope=scope, horizon=horizon, top_k=top_k,

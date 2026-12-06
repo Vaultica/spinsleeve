@@ -269,7 +269,7 @@ class TestTriggerRules(unittest.TestCase):
     def test_qualifying_search_prewarms(self):
         payload = {"fallback": False, "cached": False,
                    "detected_intent": {"clean_vibe_query": "q", "moods": ["warm"]}}
-        calls, saver = self._run_prewarm(payload)
+        calls, saver = self._run_prewarm(payload, env={"VIBE_DISCOVERY_PREWARM": "1"})
         self.assertTrue(calls["thread_started"])
         statuses = [c.args[2] for c in saver.call_args_list]
         self.assertIn("pending", statuses)

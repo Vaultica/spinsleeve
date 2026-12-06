@@ -36,6 +36,19 @@ class TestCanonicalDedup(unittest.TestCase):
         self.assertEqual(kid_a, "radiohead::kid a")
         self.assertEqual(ok_computer, "radiohead::ok computer")
 
+    def test_compute_canonical_album_key_mix_editions(self):
+        """Verify that mix editions and LNT mixes normalize correctly to the base canonical key."""
+        artist = "Barry Can't Swim"
+        album_standard = "Late Night Tales: Barry Can't Swim"
+        album_mix = "Late Night Tales: Barry Can't Swim (LNT Mix)"
+        
+        key_standard = compute_canonical_album_key(artist, album_standard)
+        key_mix = compute_canonical_album_key(artist, album_mix)
+        
+        expected = "barry can't swim::late night tales: barry can't swim"
+        self.assertEqual(key_standard, expected)
+        self.assertEqual(key_mix, expected)
+
 
 if __name__ == "__main__":
     unittest.main()

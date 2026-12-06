@@ -455,6 +455,7 @@
     </div>
 
     <script>
+        fetch('/beta/api/crate/warm').catch(() => {});
         {% if not is_beta %}
         const ALL_ALBUMS = ({{ albums | tojson }}).filter(a => {
             const aid = (a.album_id || '');

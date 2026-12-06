@@ -762,7 +762,17 @@ def run_enrichment(
     merge_sql = f"""
     MERGE `{TARGET_TABLE}` T
     USING (
-      SELECT * EXCEPT(rn)
+      SELECT 
+        album_id, artist_name, album_name, canonical_album_key,
+        CAST(release_date AS STRING) as release_date,
+        CAST(release_year AS STRING) as release_year,
+        era_group, genres, styles, album_description, personnel,
+        pitchfork_score, metacritic_score, allmusic_score, guardian_score,
+        CAST(discogs_rating AS FLOAT64) as discogs_rating,
+        CAST(discogs_votes AS FLOAT64) as discogs_votes,
+        wikipedia_url, discogs_url, macro_genre, derived_moods, descriptive_tags,
+        CAST(enrichment_quality_score AS FLOAT64) as enrichment_quality_score,
+        updated_at
       FROM (
         SELECT *, ROW_NUMBER() OVER(PARTITION BY canonical_album_key ORDER BY enrichment_quality_score DESC, updated_at DESC) as rn
         FROM `{staging_table}`
@@ -774,8 +784,8 @@ def run_enrichment(
         T.album_id = S.album_id,
         T.artist_name = S.artist_name,
         T.album_name = S.album_name,
-        T.release_date = CAST(S.release_date AS STRING),
-        T.release_year = CAST(S.release_year AS STRING),
+        T.release_date = S.release_date,
+        T.release_year = S.release_year,
         T.era_group = S.era_group,
         T.genres = S.genres,
         T.styles = S.styles,
@@ -800,7 +810,7 @@ def run_enrichment(
         guardian_score, discogs_rating, discogs_votes, wikipedia_url, discogs_url, macro_genre,
         derived_moods, descriptive_tags, enrichment_quality_score, updated_at
     ) VALUES (
-        S.album_id, S.artist_name, S.album_name, S.canonical_album_key, CAST(S.release_date AS STRING), CAST(S.release_year AS STRING), S.era_group,
+        S.album_id, S.artist_name, S.album_name, S.canonical_album_key, S.release_date, S.release_year, S.era_group,
         S.genres, S.styles, S.album_description, S.personnel, S.pitchfork_score, S.metacritic_score, S.allmusic_score,
         S.guardian_score, S.discogs_rating, S.discogs_votes, S.wikipedia_url, S.discogs_url, S.macro_genre,
         S.derived_moods, S.descriptive_tags, S.enrichment_quality_score, S.updated_at
