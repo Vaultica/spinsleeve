@@ -6,6 +6,25 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ---
 
+## [v2.9.2] — 2026-12-06
+### 🔮 APP-21 Crate Digger Declutter & "Dig Beyond" UX Refinement (PR #30)
+* **What:**
+  - **Backend Rerank Default & Kill-Switch (`src/report_v2/services/vibe_llm.py`, `src/report_v2/routes/crate.py`):**
+    - Defaulted `vibe-search` mode to `"rerank"` when `mode` is omitted or invalid, with `VIBE_LLM_MODE` environment variable kill-switch (e.g. `VIBE_LLM_MODE=compiler`).
+  - **Crate Digger UI Declutter (`src/report_v2/templates/explorer.html`):**
+    - Moved the 6 Inspiration chips into a keyboard-navigable `#vibePresetDropdown` inside the search bar (auto-opens on first visit, opens on focus when empty).
+    - Removed the Deep Rerank checkbox, Dig Beyond pill button, and permanent Intent Banner.
+    - Added an on-demand Insights popover (`#vibeInsightsBtn` / `#vibeInsightsPopover`, `ⓘ` or amber `⚠` on fallback, `i` shortcut).
+    - Converted **Beyond the Crate** into a collapsed-by-default row below Spotlight that triggers `/beta/api/crate/vibe-discovery?...&rerank=1` on expand, rendering the top 3 as Spotlight cards and up to 9 as compact cards.
+    - Capped **Crate Candidate Pool** at 12 records with a `"Show all N matches"` expander.
+    - Fixed outer Vibe Digger card clipping (`overflow-hidden` → `z-20`) so popovers float cleanly above Spotlight.
+* **Why:**
+  - Eliminates competing search controls and visual clutter on Crate Digger while making LLM rerank always-on and bounded by caching and fallback.
+* **How:**
+  - Implemented in 2 steps on branch `feat/app-21-cratedigger-declutter` (PR #30) with updated unit tests in `tests/test_vibe_llm.py` (50/50) and `tests/test_vibe_search_and_labels.py` (12/12).
+
+---
+
 ## [v2.9.1] — 2026-11-28
 ### 🤖 APP-19 LLM Vibe Digger Upgrade with Pluggable Mistral & Gemini Providers (PR #13)
 * **What:**
