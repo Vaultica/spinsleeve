@@ -200,7 +200,7 @@ def api_vibe_search():
     scope = request.args.get("scope", "saved")
     horizon = request.args.get("horizon", "all_time")
     provider = request.args.get("provider", "auto")
-    mode = request.args.get("mode", "compiler")
+    mode = request.args.get("mode")
 
     from services.vibe_llm import llm_vibe_search
     payload = llm_vibe_search(

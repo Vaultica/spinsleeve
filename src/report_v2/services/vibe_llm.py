@@ -104,9 +104,11 @@ def resolve_provider_mode(provider: Optional[str], mode: Optional[str]) -> Tuple
         p = safe_str(os.environ.get("VIBE_LLM_PROVIDER")).strip().lower() or DEFAULT_PROVIDER
     if p in ("", "off", "none", "heuristic", "local") or p not in ("mistral", "gemini"):
         return None, "heuristic"
-    m = safe_str(mode).strip().lower() or "compiler"
+    m = safe_str(mode).strip().lower()
+    if not m:
+        m = safe_str(os.environ.get("VIBE_LLM_MODE")).strip().lower() or "rerank"
     if m not in ("compiler", "rerank"):
-        m = "compiler"
+        m = "rerank"
     return p, m
 
 
@@ -480,7 +482,7 @@ def _run_llm_pipeline(user_id: str, query: str, scope: str, horizon: str,
 
 
 def llm_vibe_search(user_id: str, query: str, scope: str = "saved", horizon: str = "all_time",
-                    provider: Optional[str] = "auto", mode: Optional[str] = "compiler",
+                    provider: Optional[str] = "auto", mode: Optional[str] = None,
                     top_k: int = 15) -> Dict[str, Any]:
     """
     Entry point for the LLM-upgraded Vibe Digger (APP-19).

@@ -83,22 +83,23 @@ COMPILER_JSON = json.dumps({
 
 class TestProviderResolution(unittest.TestCase):
 
-    def test_default_resolves_to_mistral_compiler(self):
-        with patch.dict(os.environ, {"VIBE_LLM_PROVIDER": ""}, clear=False):
-            self.assertEqual(resolve_provider_mode("auto", None), ("mistral", "compiler"))
+    def test_default_resolves_to_mistral_rerank(self):
+        with patch.dict(os.environ, {"VIBE_LLM_PROVIDER": "", "VIBE_LLM_MODE": ""}, clear=False):
+            self.assertEqual(resolve_provider_mode("auto", None), ("mistral", "rerank"))
 
     def test_explicit_provider_and_mode(self):
         self.assertEqual(resolve_provider_mode("gemini", "rerank"), ("gemini", "rerank"))
+        self.assertEqual(resolve_provider_mode("gemini", "compiler"), ("gemini", "compiler"))
 
     def test_off_and_unknown_providers_disable_llm(self):
         for value in ("off", "none", "heuristic", "bogus-llm"):
             self.assertEqual(resolve_provider_mode(value, "compiler")[0], None)
 
-    def test_invalid_mode_falls_back_to_compiler(self):
-        self.assertEqual(resolve_provider_mode("mistral", "hologram"), ("mistral", "compiler"))
+    def test_invalid_mode_falls_back_to_rerank(self):
+        self.assertEqual(resolve_provider_mode("mistral", "hologram"), ("mistral", "rerank"))
 
-    def test_env_provider_override(self):
-        with patch.dict(os.environ, {"VIBE_LLM_PROVIDER": "gemini"}):
+    def test_env_provider_and_mode_override(self):
+        with patch.dict(os.environ, {"VIBE_LLM_PROVIDER": "gemini", "VIBE_LLM_MODE": "compiler"}):
             self.assertEqual(resolve_provider_mode("auto", None), ("gemini", "compiler"))
 
 
@@ -354,7 +355,7 @@ class TestLLMVibeSearchOption1(unittest.TestCase):
         mock_post.return_value = resp
 
         with patch.dict(os.environ, {"MISTRAL_API_KEY": "test-key"}):
-            payload = llm_vibe_search("u1", "smoky late night jazz", provider="mistral", top_k=3)
+            payload = llm_vibe_search("u1", "smoky late night jazz", provider="mistral", mode="compiler", top_k=3)
 
         names = [r["album_name"] for r in payload["results"]]
         self.assertNotEqual(names.index("Sunburst"), 0,
@@ -484,8 +485,8 @@ class TestVibeCacheBehavior(unittest.TestCase):
         mock_post.return_value = resp
 
         with patch.dict(os.environ, {"MISTRAL_API_KEY": "test-key"}):
-            first = llm_vibe_search("u1", "smoky late night jazz", provider="mistral", top_k=3)
-            second = llm_vibe_search("u1", "  SMOKY   late night jazz ", provider="mistral", top_k=3)
+            first = llm_vibe_search("u1", "smoky late night jazz", provider="mistral", mode="compiler", top_k=3)
+            second = llm_vibe_search("u1", "  SMOKY   late night jazz ", provider="mistral", mode="compiler", top_k=3)
 
         self.assertFalse(first["cached"])
         self.assertTrue(second["cached"])
@@ -525,7 +526,7 @@ class TestVibeCacheBehavior(unittest.TestCase):
         mock_post.return_value = resp
 
         with patch.dict(os.environ, {"MISTRAL_API_KEY": "test-key"}):
-            llm_vibe_search("u1", "smoky late night jazz", provider="mistral", top_k=3)
+            llm_vibe_search("u1", "smoky late night jazz", provider="mistral", mode="compiler", top_k=3)
 
         info_calls = [c for c in mock_logger.info.call_args_list
                       if "ok:" in str(c.args[0])]
@@ -551,7 +552,7 @@ class TestVibeCacheBehavior(unittest.TestCase):
         }
         mock_ds_get.return_value = cached_payload
         with patch.dict(os.environ, {"MISTRAL_API_KEY": "test-key"}):
-            llm_vibe_search("u1", "jazz", provider="mistral", top_k=3)
+            llm_vibe_search("u1", "jazz", provider="mistral", mode="compiler", top_k=3)
 
         mock_post.assert_not_called()
         info_msgs = [str(c.args[0]) for c in mock_logger.info.call_args_list]
