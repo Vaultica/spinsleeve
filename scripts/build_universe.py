@@ -1,0 +1,265 @@
+#!/usr/bin/env python3
+"""
+SpinSleeve APP-22 Universe Builder
+==================================
+Builds the out-of-crate candidate corpus ("the universe") as static assets:
+
+  1. Seed    : LLM recalls canonical albums per grid cell (families x eras)
+  2. Ground  : resolve every seed to a real Spotify album once, offline
+               (reuses the APP-19B harness grounding: strict artist equality,
+               difflib >= threshold, year +/-2)
+  3. Embed   : all-MiniLM-L6-v2 embeddings over album text
+  4. Ship    : src/report_v2/data/universe_catalog.json + universe_embeddings.npy
+               (row i of the matrix IS entry i of the JSON)
+
+Offline by design: no timeouts, no user data, rerun quarterly or when a shelf
+is added to scripts/universe_grid.yaml.
+
+Usage:
+  # 3-family spike (first run, measures grounding yield):
+  .venv/bin/python3 scripts/build_universe.py --families "canonical jazz,post-punk,dub / reggae"
+
+  # Full grid:
+  .venv/bin/python3 scripts/build_universe.py
+
+  # Skip LLM cost: re-ground a cached seed file from a previous run:
+  .venv/bin/python3 scripts/build_universe.py --seeds scripts/.cache_universe/seeds.json
+
+  # Embedding stage only (matrix rebuild after catalog fix):
+  .venv/bin/python3 scripts/build_universe.py --embed-only
+"""
+import os
+import sys
+import json
+import time
+import argparse
+from typing import Any, Dict, List, Tuple
+
+sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "src", "report_v2")))
+sys.path.insert(0, os.path.abspath(os.path.dirname(__file__)))
+
+GRID_PATH = os.path.join(os.path.dirname(__file__), "universe_grid.yaml")
+SEEDS_CACHE = os.path.join(os.path.dirname(__file__), ".cache_universe", "seeds.json")
+OUT_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "src", "report_v2", "data"))
+REPORT_PATH = os.path.join(os.path.dirname(__file__), ".cache_universe", "yield_report.json")
+
+ERA_DESCRIPTIONS = {
+    "pre-1970": "released before 1970",
+    "1960s": "released in the 1960s",
+    "1970s": "released in the 1970s",
+    "1980s": "released in the 1980s",
+    "1990s": "released in the 1990s",
+    "2000s": "released in the 2000s",
+    "2010s+": "released in the 2010s or later",
+}
+
+
+def load_grid() -> Dict[str, Any]:
+    import yaml
+    with open(GRID_PATH, "r", encoding="utf-8") as f:
+        return yaml.safe_load(f)
+
+
+def _recall(provider: str, system_prompt: str, user_prompt: str, timeout: float) -> Dict[str, Any]:
+    """One LLM call via the app's adapters; the discovery recall budget, offline.
+    Uses the 'rerank' kind for its larger max_tokens (compiler caps at 150/300)."""
+    from services.vibe_llm import _PROVIDER_CALLERS
+    old = os.environ.get("VIBE_LLM_TIMEOUT")
+    os.environ["VIBE_LLM_TIMEOUT"] = str(timeout)
+    try:
+        return _PROVIDER_CALLERS[provider]("rerank", system_prompt, user_prompt)
+    finally:
+        if old is None:
+            os.environ.pop("VIBE_LLM_TIMEOUT", None)
+        else:
+            os.environ["VIBE_LLM_TIMEOUT"] = old
+
+
+def seed_cell(provider: str, family: str, era: str, n: int, prompt_tpl: str,
+              timeout: float = 30.0) -> List[Dict[str, Any]]:
+    """One grid cell -> raw LLM album suggestions (ungrounded)."""
+    system_prompt = (
+        "You are a music knowledge database. Respond in STRICT JSON only, "
+        "no markdown, no extra text."
+    )
+    user_prompt = prompt_tpl.format(n=n, family=family, era_label=era,
+                                    era_desc=ERA_DESCRIPTIONS.get(era, era))
+    try:
+        data = _recall(provider, system_prompt, user_prompt, timeout)
+    except Exception as e:
+        print(f"    seed failed: {type(e).__name__}: {e}")
+        return []
+    albums = data.get("albums") if isinstance(data, dict) else None
+    out = []
+    for item in albums or []:
+        if not isinstance(item, dict):
+            continue
+        artist = str(item.get("artist") or "").strip()
+        album = str(item.get("album") or "").strip()
+        if artist and album:
+            year = item.get("year")
+            try:
+                year = int(str(year).strip()[:4])
+            except (ValueError, TypeError):
+                year = None
+            out.append({"artist": artist, "album": album,
+                        "year": year if year and 1900 <= year <= 2100 else None,
+                        "family": family, "era": era})
+    return out
+
+
+def ground_seeds(seeds: List[Dict[str, Any]]) -> Tuple[List[Dict[str, Any]], Dict[str, Any]]:
+    """Ground every seed against Spotify once. Reuses the harness resolver."""
+    import eval_vibe_discovery as harness
+    # the harness caps at the live app's MAX_RESOLVED (12); a batch build must not
+    harness.MAX_RESOLVED = len(seeds)
+    sp = harness.build_spotify_client()
+    if not sp:
+        raise SystemExit("Spotify credentials not configured (SPOTIPY_CLIENT_ID/SECRET)")
+    suggestions = [{"artist": s["artist"], "album": s["album"], "year": s["year"],
+                    "reason": ""}  # harness resolver expects the discovery field set
+                   for s in seeds]
+    resolved, discarded = harness.resolve_suggestions(
+        suggestions, sp, owned_pairs=set(), owned_keys=set(), include_owned=True)
+    # attach grid provenance: fuzzy-match each grounded album back to its seed
+    # (Spotify names differ from seed names, so exact keys rarely match)
+    import difflib
+    seed_keys = [((s["artist"] + " " + s["album"]).strip().lower(), s["family"], s["era"])
+                 for s in seeds]
+    out = []
+    for r in resolved:
+        want = (str(r.get("album_artist_name") or r.get("artist_name") or "") + " " +
+                str(r.get("album_name") or "")).strip().lower()
+        best = max(seed_keys, key=lambda k: difflib.SequenceMatcher(None, want, k[0]).ratio())
+        r["family"], r["era"] = best[1], best[2]
+        out.append(r)
+    return out, {"resolved": len(out), "discarded": len(discarded)}
+
+
+def dedupe(albums: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    seen, out = set(), []
+    for a in albums:
+        key = (str(a.get("album_artist_name", "")).strip().lower(),
+               str(a.get("album_name", "")).strip().lower())
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append(a)
+    return out
+
+
+def embed_and_ship(albums: List[Dict[str, Any]]) -> Dict[str, int]:
+    """Embed album text with MiniLM and write the paired data assets."""
+    from sentence_transformers import SentenceTransformer
+    import numpy as np
+    model = SentenceTransformer("all-MiniLM-L6-v2")
+    texts = [
+        " ; ".join(filter(None, [
+            a.get("album_artist_name") or a.get("artist_name"), a.get("album_name"),
+            f"({a.get('release_year') or ''})" if a.get("release_year") else "",
+            a.get("family"), a.get("era"),
+        ]))
+        for a in albums
+    ]
+    matrix = model.encode(texts, batch_size=64, show_progress_bar=True,
+                          normalize_embeddings=True).astype("float32")
+    catalog = [{
+        "key": f"{str(a.get('album_artist_name') or a.get('artist_name') or '').strip().lower()}::{str(a.get('album_name', '')).strip().lower()}",
+        "album_id": a.get("album_id", ""),
+        "album_name": a.get("album_name", ""),
+        "album_artist_name": a.get("album_artist_name") or a.get("artist_name", ""),
+        "album_image_url": a.get("album_image_url", ""),
+        "album_url": a.get("album_url", ""),
+        "release_year": a.get("release_year"),
+        "label": a.get("label", ""),
+        "family": a.get("family", ""),
+        "era": a.get("era", ""),
+        # APP-18 tags filled by a later enrich pass; empty until then:
+        "macro_genre": a.get("macro_genre", ""),
+        "derived_moods": a.get("derived_moods", ""),
+    } for a in albums]
+    os.makedirs(OUT_DIR, exist_ok=True)
+    np.save(os.path.join(OUT_DIR, "universe_embeddings.npy"), matrix)
+    with open(os.path.join(OUT_DIR, "universe_catalog.json"), "w", encoding="utf-8") as f:
+        json.dump(catalog, f, ensure_ascii=False)
+    return {"albums": len(catalog), "matrix": list(matrix.shape)}
+
+
+def yield_report(albums: List[Dict[str, Any]], seeds: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """Per-cell grounding yield: the completeness evidence for the grid."""
+    from collections import defaultdict
+    suggested = defaultdict(int)
+    for s in seeds:
+        suggested[(s["family"], s["era"])] += 1
+    grounded = defaultdict(int)
+    for a in albums:
+        grounded[(a.get("family", ""), a.get("era", ""))] += 1
+    cells = []
+    for (family, era), n_sugg in sorted(suggested.items()):
+        n_g = grounded.get((family, era), 0)
+        cells.append({"family": family, "era": era, "suggested": n_sugg,
+                      "grounded": n_g, "yield": round(n_g / n_sugg, 2) if n_sugg else 0.0})
+    return {"cells": cells,
+            "low_yield_cells": [c for c in cells if c["yield"] < 0.40]}
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[1])
+    ap.add_argument("--families", default="", help="comma-separated family names (spike mode)")
+    ap.add_argument("--provider", default="gemini", choices=["mistral", "gemini"])
+    ap.add_argument("--seeds", default="", help="reuse a cached seeds JSON (skip LLM cost)")
+    ap.add_argument("--embed-only", action="store_true", help="re-embed existing catalog")
+    args = ap.parse_args()
+
+    if args.embed_only:
+        with open(os.path.join(OUT_DIR, "universe_catalog.json"), encoding="utf-8") as f:
+            albums = json.load(f)
+        print(json.dumps(embed_and_ship([dict(a) for a in albums]), indent=2))
+        return
+
+    grid = load_grid()
+    families = grid["families"]
+    if args.families:
+        wanted = {f.strip().lower() for f in args.families.split(",")}
+        families = [f for f in families if f["name"].lower() in wanted]
+        if not families:
+            raise SystemExit(f"no families matched: {args.families}")
+
+    if args.seeds:
+        with open(args.seeds, encoding="utf-8") as f:
+            seeds = json.load(f)
+        print(f"Loaded {len(seeds)} cached seeds")
+    else:
+        seeds = []
+        for fam in families:
+            for era in fam["eras"]:
+                for i in range(int(grid.get("samples_per_cell", 2))):
+                    print(f"Seeding [{fam['name']} / {era}] sample {i + 1}...")
+                    seeds.extend(seed_cell(args.provider, fam["name"], era,
+                                           int(grid.get("albums_per_sample", 30)),
+                                           grid["seed_prompt_template"]))
+                    time.sleep(1.0)  # polite pacing on the LLM API
+        os.makedirs(os.path.dirname(SEEDS_CACHE), exist_ok=True)
+        with open(SEEDS_CACHE, "w", encoding="utf-8") as f:
+            json.dump(seeds, f, ensure_ascii=False)
+        print(f"Seeded {len(seeds)} suggestions -> {SEEDS_CACHE}")
+
+    print("Grounding against Spotify...")
+    albums, stats = ground_seeds(seeds)
+    albums = dedupe(albums)
+    print(f"Grounded {stats['resolved']} suggestions -> {len(albums)} unique albums")
+
+    report = yield_report(albums, seeds)
+    report["totals"] = stats | {"unique_albums": len(albums)}
+    with open(REPORT_PATH, "w", encoding="utf-8") as f:
+        json.dump(report, f, ensure_ascii=False, indent=2)
+    low = report["low_yield_cells"]
+    print(f"Yield report -> {REPORT_PATH} ({len(low)} low-yield cells: "
+          f"{', '.join(c['family'] + '/' + c['era'] for c in low) or 'none'})")
+
+    counts = embed_and_ship(albums)
+    print(f"Shipped {counts['albums']} albums, matrix {counts['matrix']} -> {OUT_DIR}")
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,85 @@
+# APP-22 Golden Vibe Set — unified dig (Stage A quality gate)
+# ============================================================
+# Run:  .venv/bin/python3 scripts/eval_vibe_unified.py
+# Offline: uses the catalog snapshot + universe assets, no LLM, no network.
+# The rerank/LLM layers are intentionally NOT under test here: this set gates the
+# deterministic retrieval both corpora share.
+#
+# Checks per query:
+#   min_crate / min_beyond : result-count floors (0 = check disabled)
+#   expected_any           : at least one listed artist|album substring must appear
+#                            (scope: crate, beyond, or any)
+#   forbidden_any          : substring must NOT appear in any result
+#   max_ms                 : latency ceiling (warm run)
+# Extend expectations as the universe grows; this file is the Stage B go/no-go record.
+
+queries:
+  # --- in-crate precision (telemetry/label/era levers) ---
+  - id: uni-01
+    query: "rainy day jazz piano with trumpet"
+    min_crate: 8
+    min_beyond: 3
+    notes: "Mood+instrument combo; spike universe covers jazz"
+  - id: uni-02
+    query: "aggressive chaotic records"
+    min_crate: 8
+    min_beyond: 2
+    forbidden_any: [" Smooth", "easy listening"]
+    notes: "Intensity lexicon; calm genres must not surface"
+  - id: uni-03
+    query: "Blue Note records with a vintage sound"
+    min_crate: 5
+    expected_any:
+      - scope: crate
+        any: ["Blue Note"]
+    notes: "Iconic-label lever; crate has Blue Note stock"
+
+  # --- beyond-crate (universe retrieval) ---
+  - id: uni-04
+    query: "90s slowcore with whispery vocals and sad guitars"
+    requires_universe_family: slowcore / sadcore
+    min_beyond: 3
+    expected_any:
+      - scope: beyond
+        any: ["Low", "Red House Painters", "Codeine", "Duster", "Carissa's Wierd"]
+    notes: "The APP-21 poster query; universe slowcore cell must answer"
+  - id: uni-05
+    query: "post-punk from the early 80s"
+    min_beyond: 5
+    expected_any:
+      - scope: beyond
+        any: ["Joy Division", "Gang of Four", "The Fall", "Wire", "Bauhaus",
+              "New Order", "Talking Heads", "Public Image", "The Pop Group",
+              "Echo & The Bunnymen", "Siouxsie", "Television"]
+    notes: "Era + family; grounded post-punk cell"
+  - id: uni-06
+    query: "spiritual jazz like Alice Coltrane"
+    min_beyond: 3
+    expected_any:
+      - scope: beyond
+        any: ["Pharoah Sanders", "Alice Coltrane", "Don Cherry", "Sun Ra"]
+    notes: "Artist-adjacency via universe family"
+
+  # --- known past failures, kept as regression guards ---
+  - id: uni-07
+    query: "what's the next new folk I should listen to"
+    min_crate: 1
+    forbidden_any: ["Hammock"]
+    notes: "The 'new folk' grounding collapse: must still return crate results, never invent"
+  - id: uni-08
+    query: "cinematic ambient post-rock"
+    min_beyond: 3
+    notes: "Hammock-bias probe: results must come from >= 3 distinct artists (diversity check)"
+
+  # --- zero-match honesty ---
+  - id: uni-09
+    query: "Baltimore club 2010s"
+    max_beyond: 12
+    notes: "No cell exists: must degrade gracefully, empty beyond is acceptable, no crash"
+
+  # --- latency ---
+  - id: uni-10
+    query: "dub plates and heavy bass"
+    max_ms: 800
+    min_beyond: 2
+    notes: "Warm retrieval budget for both corpora"

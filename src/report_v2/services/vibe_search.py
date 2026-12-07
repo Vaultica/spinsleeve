@@ -37,6 +37,9 @@ _CATALOG_KEY_INDEX: Dict[str, int] = {}
 _CATALOG_METADATA: List[Dict[str, Any]] = []
 _TRANSFORMER_MODEL = None
 _MODEL_INIT_LOCK = threading.Lock()
+_UNIVERSE_MATRIX = None
+_UNIVERSE_CATALOG = []
+_UNIVERSE_LOADED = False
 
 ICONIC_LABELS = {
     "blue note": "Blue Note",
@@ -103,6 +106,36 @@ def _load_data_assets():
         except Exception as e:
             logger.warning("Could not load vibe embeddings file: %s", e)
             _EMBEDDINGS_MATRIX = None
+
+    _load_universe_assets()
+
+
+def _load_universe_assets():
+    """APP-22: lazily loads the beyond-crate universe (build_universe.py output).
+    Kill switch: missing/empty files -> universe search silently disabled."""
+    global _UNIVERSE_MATRIX, _UNIVERSE_CATALOG
+    if _UNIVERSE_MATRIX is not None or _UNIVERSE_LOADED:
+        return
+    u_emb = DATA_DIR / "universe_embeddings.npy"
+    u_cat = DATA_DIR / "universe_catalog.json"
+    if not (u_emb.exists() and u_cat.exists()):
+        logger.info("Universe assets not present; beyond-crate retrieval disabled")
+        return
+    try:
+        matrix = np.load(u_emb)
+        with open(u_cat, "r", encoding="utf-8") as f:
+            catalog = json.load(f)
+        if len(catalog) and matrix.shape[0] == len(catalog):
+            _UNIVERSE_MATRIX = matrix
+            _UNIVERSE_CATALOG = catalog
+            logger.info("Loaded universe: %d albums, matrix %s", len(catalog), matrix.shape)
+        else:
+            logger.warning("Universe assets mismatched (%d albums vs %s); disabled",
+                           len(catalog), matrix.shape)
+    except Exception as e:
+        logger.warning("Could not load universe assets: %s", e)
+    finally:
+        globals()["_UNIVERSE_LOADED"] = True
 
 
 def _get_transformer_model():
@@ -538,8 +571,63 @@ def search_user_crate(
         a_result = dict(a)
         a_result["vibe_score"] = round(final_score, 3)
         a_result["vibe_reasons"] = reasons
+        a_result["origin"] = "crate"
         scored_items.append((final_score, a_result))
 
     scored_items.sort(key=lambda x: x[0], reverse=True)
     top_results = [item[1] for item in scored_items[:top_k]]
+
+    # APP-22: beyond-crate results from the universe corpus, appended after the crate
+    if use_dense and q_emb is not None:
+        owned_ids = {str(a.get("album_id", "")) for a in candidate_albums if a.get("album_id")}
+        top_results.extend(_search_universe(q_emb, intent, owned_ids, top_k=12))
     return top_results, intent
+
+
+def _search_universe(q_emb: "np.ndarray", intent: Dict[str, Any],
+                     owned_ids: set, top_k: int = 12) -> List[Dict[str, Any]]:
+    """Scores the precomputed universe matrix against the vibe query (APP-22).
+    Candidates are real by construction (grounded at build time), so no grounding
+    funnel here — dot product + light era/genre boosts, owned albums excluded."""
+    if _UNIVERSE_MATRIX is None or not len(_UNIVERSE_CATALOG):
+        return []
+    sims = _UNIVERSE_MATRIX @ q_emb
+    d_start, d_end = intent.get("decade_range") or (None, None)
+    order = np.argsort(-sims)
+    out = []
+    for idx in order[: top_k * 6]:  # small over-fetch so boosts/filters can reshuffle
+        a = _UNIVERSE_CATALOG[int(idx)]
+        if str(a.get("album_id", "")) and str(a["album_id"]) in owned_ids:
+            continue
+        sim = float(sims[idx])
+        if sim < 0.25:
+            break
+        boost = 0.0
+        reasons = [f"Vibe Match: {sim:.2f}"]
+        if a.get("macro_genre") and a["macro_genre"] in (intent.get("macro_genres") or []):
+            boost += 0.15
+            reasons.append(f"+Genre [{a['macro_genre']}]")
+        year = a.get("release_year")
+        y = int(year) if str(year or "").isdigit() else None
+        if d_start and y and d_start <= y <= d_end:
+            boost += 0.15
+            reasons.append(f"+Era [{d_start}s]")
+        score = round(min(0.99, max(0.01, sim + boost)), 3)
+        out.append({
+            "origin": "beyond",
+            "album_id": a.get("album_id", ""),
+            "album_name": a.get("album_name", ""),
+            "album_artist_name": a.get("album_artist_name", ""),
+            "artist_name": a.get("album_artist_name", ""),
+            "album_image_url": a.get("album_image_url", ""),
+            "album_url": a.get("album_url", ""),
+            "release_year": y,
+            "macro_genre": a.get("macro_genre", ""),
+            "vibe_score": score,
+            "vibe_reasons": reasons,
+            "family": a.get("family", ""),
+            "era": a.get("era", ""),
+        })
+        if len(out) >= top_k:
+            break
+    return out

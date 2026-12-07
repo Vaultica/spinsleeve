@@ -2229,10 +2229,13 @@
                     toggleDiscoverySection(false);
 
                     const poolText = document.getElementById('poolCountText');
-                    if (poolText) poolText.innerText = `${data.results.length} Vibe Matches for "${query}"`;
+                    // APP-22 Stage A: beyond-crate results ride along in the payload but
+                    // stay hidden until the unified UI ships (Stage B)
+                    const crateResults = (data.results || []).filter(r => r.origin !== "beyond");
+                    if (poolText) poolText.innerText = `${crateResults.length} Vibe Matches for "${query}"`;
 
-                    const topPicks = data.results.slice(0, 3);
-                    const remainingPool = data.results.slice(3, 48);
+                    const topPicks = crateResults.slice(0, 3);
+                    const remainingPool = crateResults.slice(3, 48);
                     renderSpotlight(topPicks);
                     renderCandidatePool(remainingPool, false);
                 } else {

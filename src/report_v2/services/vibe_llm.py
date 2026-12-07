@@ -418,6 +418,14 @@ def _heuristic_payload(user_id: str, query: str, scope: str, horizon: str, top_k
     }
 
 
+def _keep_beyond(ordered: List[Dict[str, Any]], top_k: int, beyond_cap: int = 12) -> List[Dict[str, Any]]:
+    """APP-22: crate results fill top_k; beyond-crate results are kept alongside
+    (up to beyond_cap) instead of being cut by the crate-only slice."""
+    crate = [r for r in ordered if r.get("origin") != "beyond"]
+    beyond = [r for r in ordered if r.get("origin") == "beyond"]
+    return crate[:top_k] + beyond[:beyond_cap]
+
+
 # ---------------------------------------------------------------------------
 # LLM pipelines (Option 1 compiler & Option 3 reranker)
 # ---------------------------------------------------------------------------
@@ -450,11 +458,12 @@ def _run_llm_pipeline(user_id: str, query: str, scope: str, horizon: str,
         for row, album in zip(rows, base_results):
             if row["album_id"] not in seen:
                 ordered.append(album)
+        results = _keep_beyond(ordered, top_k)
         return {
             "query": query,
             "detected_intent": base_intent,
-            "results_count": len(ordered[:top_k]),
-            "results": ordered[:top_k],
+            "results_count": len(results),
+            "results": results,
             "engine": f"{provider}:rerank",
             "fallback": False,
             "cached": False,

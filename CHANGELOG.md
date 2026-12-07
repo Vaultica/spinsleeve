@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ---
 
+## [Unreleased]
+### 🌌 APP-22 Unified Crate Digger — Stage A (spec: `APP_22_UNIFIED_CRATEDIGGER_SPEC.md`)
+* **What:** One retrieval pipeline over two corpora. New offline `scripts/build_universe.py` (versioned grid `scripts/universe_grid.yaml`) builds the beyond-crate universe — LLM-seeded, Spotify-grounded, APP-18-ready — shipped as `data/universe_catalog.json` + `universe_embeddings.npy` (1,417 albums v1). `services/vibe_search.py` loads the universe at boot and appends `origin: "beyond"` results to the existing dig (`_search_universe`, owned-excluded, dot-product + era/genre boosts); `services/vibe_llm.py` preserves beyond results through the rerank pipeline (`_keep_beyond`); `explorer.html` filters beyond results until the Stage B UI switch. Kill switch: missing universe assets disable beyond-crate silently.
+* **Why:** The LLM-recall discovery pipeline hallucinates album names at runtime and repairs them with a fuzzy grounding funnel under a 2.5 s deadline (fragile: timeouts, "new folk" grounding collapses, Hammock bias). APP-22 makes candidates real before the LLM sees them — the LLM is demoted to intent + rerank of a verified candidate list.
+* **Verification:** Golden eval `scripts/eval_vibe_unified.py` + `scripts/ground_truth/unified_vibes.yaml` — 10/10 offline (~20 ms warm retrieval over both corpora). Build yield report: 47% (spike) / 20% (full grid, cause queued for diagnosis).
+
+---
+
 ## [v2.9.6] — 2026-12-06
 ### 🔮 APP-21 Crate Digger Declutter & "Dig Beyond" UX Refinement (PR #30)
 * **What:**

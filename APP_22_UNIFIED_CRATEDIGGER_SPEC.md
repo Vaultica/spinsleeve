@@ -1,0 +1,139 @@
+# APP-22: Unified Crate Digger — One Pipeline, In and Beyond the Crate
+
+**Status:** Draft spec for review
+**Source:** Post-APP-21 architecture review of the Crate Digger feature family (see APP-21 §C for current-state reference).
+**Related:** APP-19 (Vibe Digger), APP-19B (Beyond the Crate), APP-21 (Declutter & Dig Beyond UX), APP-18 (liner-note enrichment)
+**Feasibility (checked 2026-12-06):** golden tables are per-user only — no global album corpus exists. A ~15–30 MB static universe asset built offline replaces LLM recall. Memory and latency budgets verified against existing `data/` assets.
+
+---
+
+## 1. Goal
+
+> **Describe a vibe → get the best ~12 records, from my shelf or beyond it, and always know which.**
+
+One pipeline, one API contract, one degradation mode. The LLM stops being the source of truth about the music world (recall + fuzzy grounding) and becomes what it is good at: an editor of a real candidate list.
+
+## 2. Non-goals
+
+- Playlist generation, track-level search, social features.
+- Any change to the APP-21 UI layout (spotlight + pool + collapsed discovery row stay).
+- Migrating golden tables or adding BigQuery infrastructure — the universe is a static data file.
+
+## 3. Architecture: one pipeline over two corpora
+
+Today: two pipelines (in-crate deterministic ranker; beyond-crate LLM recall + `difflib` grounding funnel) wearing one feature name. Target: one pipeline.
+
+```
+free-text vibe
+   → 1. Intent step        (LLM, cached; single mode — no compiler/rerank fork)
+   → 2. Retrieval          (MiniLM dot product over TWO in-memory matrices:
+                             user catalog (~2k) + universe (~10–20k))
+   → 3. LLM rerank         (top-N merged pool, owned-flagged, bounded, cached)
+   → 4. Response           results[{origin: "crate"|"beyond", ...}]
+```
+
+- **Universe = new static asset.** `data/universe_embeddings.npy` + `data/universe_catalog.json` (same shape as `embeddings_minilm.npy` / `catalog_cache.json`). ~10–20k canonical albums across ~20 genre families × eras/scenes; each record: spotify album_id, artist, album, year, label, macro_genre, derived_moods (APP-18 tags).
+- **Grounding becomes unnecessary** in the runtime path: candidates were real before the LLM saw them. The entire `difflib`/year-tolerance/artist-equality repair funnel is deleted from the request path (it survives only inside the offline build script, where strictness is free).
+- **Owned exclusion:** albums present in the user catalog are flagged, not retrieved from the universe pool; rerank is told to exclude them. Cross-query repeat suppression (last ~30 suggested album ids, per user, 7-day window) to kill the Hammock bias.
+- **LLM budget:** rerank keeps the existing 2.5 s `VIBE_LLM_TIMEOUT`; the intent step for discovery-quality runs gets `VIBE_DISCOVERY_LLM_TIMEOUT` (async budget — the 2.5 s value was tuned for the interactive path and inherited wrongly; it is one of the causes of the "new folk" failure).
+
+## 4. API contract
+
+One endpoint, one payload, one degradation flag.
+
+```
+GET /beta/api/crate/dig?q=…&scope=saved&horizon=all_time&limit=12
+→ 200 {
+    query, engine, degraded, degraded_reason?,
+    results[{
+      origin: "crate" | "beyond",
+      album_id, album_name, album_artist_name, album_image_url, album_url,
+      vibe_score, vibe_reason
+    }]
+  }
+→ 202 {job_id}   (only in the rare escape hatch below)
+```
+
+- `origin` drives the UI split: `crate` → spotlight + pool; `beyond` → collapsed discovery section. The frontend makes **one fetch** and filters; no second endpoint, no second poll loop in the common case.
+- **One degradation mode:** `degraded: true` + `degraded_reason`. Heuristic-intent fallback, default-intent fallback, `crate_fallback`, and `low_yield` collapse into this single flag. Empty state copy states *why* (no universe candidates match / all owned / rerank timed out), never "try different phrasing".
+
+## 5. The universe build script (`scripts/build_universe.py`)
+
+Offline, run locally, quarterly at most. No user data.
+
+1. **Seed:** LLM generates canonical albums per genre family × era band, multiple samples at higher temperature, deduped (canonical key = the existing `artist::album` normalization in `services/bigquery.py`).
+2. **Ground:** resolve every seed against Spotify once, reusing `resolve_suggestions` logic (strictness offline is a feature). Yield is measured and logged per family.
+3. **Enrich:** run the existing APP-18 classifier (`pipeline_v2/enrich.py`) for `macro_genre` / `derived_moods`.
+4. **Embed + ship:** `all-MiniLM-L6-v2` embeddings → `data/universe_*.npy|.json`; boot loader (`warmup_vibe_engine`) loads it alongside the user matrix.
+
+**Grid definition is versioned data, not code:** the families × era bands and per-cell seed prompts live in `scripts/universe_grid.yaml` next to the script. Rebuilding the universe is reproducible and diffable — adding a shelf (e.g. "Zeuhl", "Baltimore club") is one YAML entry + a rerun, reviewed like any code change. The per-cell yield report (step 2) is keyed to the same grid, so gaps are visible per shelf.
+
+## 6. Golden evaluation set (new asset, the real deliverable)
+
+`tests/fixtures/golden_vibes.json` — ~30 vibe queries with expected outcomes (artist/album sets, origin expectations, e.g. "90s slowcore with whispery vocals" → expected artists, ≥6 results, mix of origins). Every pipeline change must not regress it. This is what would have caught the Hammock bias and the "new folk" grounding collapse mechanically.
+
+## 7. Budgets & kill switches
+
+| Item | Budget |
+|---|---|
+| Cached dig | p50 < 300 ms |
+| Uncached dig (crate origin) | p50 < 1.5 s |
+| Beyond-crate heavy run (universe miss → Spotify enrichment) | ≤ 8 s via existing 202+poll |
+| LLM calls per uncached dig | 1 (intent) + 1 (rerank) |
+| Memory | existing boot assets + ≤ 30 MB universe |
+| Kill switch | `VIBE_LLM_PROVIDER=off` → heuristic-only (existing). The `compiler`/`rerank` **mode** fork is deleted, not env-switchable. |
+
+## 8. Deletion list (the point of the exercise)
+
+| Removed | Was |
+|---|---|
+| LLM recall prompt + `validate_suggestions` | invented albums at runtime |
+| Grounding funnel (`_candidate_hits`, `difflib` matching, year gate) in request path | repaired the above |
+| `compiler`/`rerank` mode fork (`VIBE_LLM_MODE`) | experiment that ran its course |
+| `vibe-discovery` route + separate poll loop | replaced by `/api/crate/dig` |
+| 3 of 4 degradation paths | collapsed into `degraded` flag |
+| `VibeDiscoveryJob` in common path | only for the escape hatch |
+
+## 9. Staged rollout
+
+- **Stage A:** build script + universe asset; unified retrieval behind the existing routes — in-crate results come from the new path, discovery section keeps the old pipeline. Old path = fallback. Golden eval set authored here.
+- **Stage B:** eval set shows unified path ≥ old discovery yield → switch discovery to `/api/crate/dig` payload, execute the deletion list.
+
+## 10. Risks / open questions
+
+1. **Seed yield:** LLM-generated seeds may ground poorly at batch scale (blind spots, famous-album bias). Mitigation: multi-sample seeds + logged per-family yield; a family that grounds < 40% gets re-seeded before ship.
+2. **Universe freshness:** static asset won't know brand-new releases. Accepted (non-goal); "new folk" gets an honest degraded answer instead of hallucinated ones. Revisit if it matters in practice.
+3. **Escape hatch trigger:** when does a dig hit the 202 path (universe miss + Spotify enrichment)? Define threshold in build review, keep it rare.
+4. **APP-21 analytics continuity:** the expander event and engine badge must keep firing through the route rename.
+
+---
+
+## 11. Stage A build log & resume state (2026-12-07)
+
+**Shipped (branch `feat/app-22-unified-cratedigger-stage-a`):**
+
+| Item | State |
+|---|---|
+| `scripts/universe_grid.yaml` | 20 families × eras, versioned grid; `samples_per_cell: 8` |
+| `scripts/build_universe.py` | seed → ground (reuses APP-19B harness resolver) → dedupe → embed → ship; `--families` / `--seeds` / `--embed-only` flags; per-cell yield report |
+| Universe asset v1 | `data/universe_catalog.json` + `universe_embeddings.npy` — **1,417 albums**, all 20 families; **grounding yield 20%** (7,080 seeds), cause undiagnosed (duplicates vs search failures — discarded-status logging queued) |
+| Unified retrieval | `vibe_search.py` loads universe at boot (kill switch: missing/mismatched files → disabled); `_search_universe()` dot-product + era/genre boosts, owned exclusion by Spotify id, `origin: "crate"|"beyond"` tags; `_keep_beyond()` in `vibe_llm.py` preserves beyond results through rerank slicing |
+| UI | `explorer.html` filters out `origin: "beyond"` — zero visible change until Stage B |
+| Golden eval | `scripts/ground_truth/unified_vibes.yaml` (10 queries) + `scripts/eval_vibe_unified.py` — **10/10 pass** offline (~20 ms warm); `requires_universe_family` skips gates for not-yet-built cells |
+| Known issues | universe lacks `artist_id`/`artist_genres`/`album_type`/`release_date`/`source` fields (schema upgrade queued); two full-suite test failures are pre-existing on `master` (full-suite pollution: `test_fetch_user_album_data_app16_fields`, `test_low_yield_reports_empty_state_with_counts`), verified via stash |
+
+**Next: Universe Build v2 (not started)**
+
+- **Phase 0 — schema upgrade + seed dedupe before grounding** (fixes duplicate tax; log discarded-status breakdown)
+- **Phase 1 — LLM canon re-seed:** ~590 Gemini calls, ~20 min, ~$2 → ~3k unique seeds
+- **Phase 2 — ground canon:** ~3.5k Spotify requests, ~15 min → ~2k albums
+- **Phase 3 — graph walk (new, the scale lever):** from canon artist ids, `related_artists` + `artist_albums` + batch `albums?ids=` rehydrate; ~6k requests at polite 180 req/min, overnight, $0, checkpointed work queue → **+20–40k albums**; filter `album_type=album` + era caps + popularity floor (mainstream-drift dial)
+- **Phase 4 — APP-18 enrich pass** (macro_genre, derived_moods; ~$1–3)
+- **Phase 5 — embed + ship** (~75 MB matrix, boot budget verified)
+- **Phase 6 — eval gate:** golden suite must not regress; this is the Stage B go/no-go
+- *Resume by:* rerunning Phase 1 from `scripts/build_universe.py` after Phase 0 edits (seeds cache in `scripts/.cache_universe/` is regenerable)
+- *Deletion list (§8) still pending — Stage B only after eval says the unified path ≥ old discovery*
+
+---
+
+*End of APP-22 spec.*

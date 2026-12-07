@@ -1,0 +1,65 @@
+# APP-22 Universe Grid — versioned editorial definition
+# ======================================================
+# Each family is a "shelf" a crate-digger would recognize. Each cell = family x era.
+# The build script asks the LLM for the most canonical albums per cell (multi-sample,
+# deduped), grounds every seed against Spotify once, and ships
+# src/report_v2/data/universe_embeddings.npy + universe_catalog.json.
+#
+# Adding a shelf = one entry here + a rerun. Per-cell grounding yield is reported
+# at the end of each build run; families grounding < 40% should be re-seeded.
+
+# How many independent LLM samples per cell (dedup happens at grounding):
+samples_per_cell: 8
+# Albums requested per sample. 15 fits the adapters' rerank max_tokens (500-800);
+# depth comes from samples_per_cell + multi-sample dedupe instead of one giant list:
+albums_per_sample: 15
+
+seed_prompt_template: |
+  You are an expert vinyl record crate-digger and archivist. List the {n} most
+  canonical, beloved, and representative ALBUMS (not singles/EPs/compilations)
+  of the scene "{family}" during the era "{era_label}" ({era_desc}).
+  Prefer albums a serious collector would own on vinyl. Spread across artists.
+  Respond in STRICT JSON: {{"albums": [{{"artist": "...", "album": "...", "year": 1984}}]}}
+  Return ONLY valid JSON, no markdown.
+
+families:
+  - name: canonical jazz
+    eras: [pre-1970, 1970s, 1980s, 1990s, 2000s, 2010s+]
+  - name: spiritual jazz
+    eras: [pre-1970, 1970s, 2010s+]
+  - name: post-punk
+    eras: [1970s, 1980s, 2000s, 2010s+]
+  - name: shoegaze
+    eras: [1990s, 2010s+]
+  - name: slowcore / sadcore
+    eras: [1990s, 2000s, 2010s+]
+  - name: Krautrock
+    eras: [1970s]
+  - name: dub / reggae
+    eras: [1970s, 1980s, 1990s]
+  - name: boom bap hip-hop
+    eras: [1990s, 2000s]
+  - name: ambient
+    eras: [1970s, 1990s, 2010s+]
+  - name: folk
+    eras: [1960s, 1970s, 2000s, 2010s+]
+  - name: americana / alt-country
+    eras: [1990s, 2000s, 2010s+]
+  - name: singer-songwriter
+    eras: [1970s, 1990s, 2010s+]
+  - name: soul / funk
+    eras: [1960s, 1970s, 1980s]
+  - name: bossa nova / latin jazz
+    eras: [1960s, 1970s, 2000s]
+  - name: Afrobeat
+    eras: [1970s, 2010s+]
+  - name: synth-pop / new wave
+    eras: [1980s, 2010s+]
+  - name: post-rock
+    eras: [1990s, 2000s, 2010s+]
+  - name: minimal techno / electronica
+    eras: [1990s, 2000s, 2010s+]
+  - name: chamber pop / baroque pop
+    eras: [1960s, 1990s, 2000s]
+  - name: metal
+    eras: [1980s, 1990s, 2000s]

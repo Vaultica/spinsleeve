@@ -413,9 +413,15 @@ class TestLLMVibeSearchOption3Rerank(unittest.TestCase):
 
     def setUp(self):
         vibe_llm._MEMORY_CACHE.clear()
+        # APP-22: isolate the rerank pipeline from the beyond-crate universe assets
+        from services import vibe_search as vs
+        self._universe_state = (vs._UNIVERSE_MATRIX, vs._UNIVERSE_CATALOG, vs._UNIVERSE_LOADED)
+        vs._UNIVERSE_MATRIX, vs._UNIVERSE_CATALOG, vs._UNIVERSE_LOADED = None, [], True
 
     def tearDown(self):
         vibe_llm._MEMORY_CACHE.clear()
+        from services import vibe_search as vs
+        vs._UNIVERSE_MATRIX, vs._UNIVERSE_CATALOG, vs._UNIVERSE_LOADED = self._universe_state
 
     @patch("services.datastore.save_vibe_search_to_datastore")
     @patch("services.datastore.get_vibe_search_from_datastore", return_value=None)
