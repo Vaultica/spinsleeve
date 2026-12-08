@@ -108,14 +108,11 @@ def seed_cell(provider: str, family: str, era: str, n: int, prompt_tpl: str,
     return out
 
 
-def ground_seeds(seeds: List[Dict[str, Any]]) -> Tuple[List[Dict[str, Any]], Dict[str, Any]]:
+def ground_seeds(seeds: List[Dict[str, Any]], sp) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
     """Ground every seed against Spotify once. Reuses the harness resolver."""
     import eval_vibe_discovery as harness
     # the harness caps at the live app's MAX_RESOLVED (12); a batch build must not
     harness.MAX_RESOLVED = len(seeds)
-    sp = harness.build_spotify_client()
-    if not sp:
-        raise SystemExit("Spotify credentials not configured (SPOTIPY_CLIENT_ID/SECRET)")
     suggestions = [{"artist": s["artist"], "album": s["album"], "year": s["year"],
                     "reason": ""}  # harness resolver expects the discovery field set
                    for s in seeds]
@@ -133,7 +130,7 @@ def ground_seeds(seeds: List[Dict[str, Any]]) -> Tuple[List[Dict[str, Any]], Dic
         best = max(seed_keys, key=lambda k: difflib.SequenceMatcher(None, want, k[0]).ratio())
         r["family"], r["era"] = best[1], best[2]
         out.append(r)
-    return out, {"resolved": len(out), "discarded": len(discarded)}
+    return out, discarded
 
 
 def dedupe(albums: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
@@ -171,7 +168,12 @@ def embed_and_ship(albums: List[Dict[str, Any]]) -> Dict[str, int]:
         "album_image_url": a.get("album_image_url", ""),
         "album_url": a.get("album_url", ""),
         "release_year": a.get("release_year"),
+        "release_date": a.get("release_date", ""),
         "label": a.get("label", ""),
+        "album_type": a.get("album_type", ""),
+        "artist_id": a.get("artist_id", ""),
+        "artist_genres": a.get("artist_genres", []),
+        "source": a.get("source", "seed_v1"),
         "family": a.get("family", ""),
         "era": a.get("era", ""),
         # APP-18 tags filled by a later enrich pass; empty until then:
@@ -185,7 +187,52 @@ def embed_and_ship(albums: List[Dict[str, Any]]) -> Dict[str, int]:
     return {"albums": len(catalog), "matrix": list(matrix.shape)}
 
 
-def yield_report(albums: List[Dict[str, Any]], seeds: List[Dict[str, Any]]) -> Dict[str, Any]:
+def dedupe_seeds(seeds: List[Dict[str, Any]]) -> Tuple[List[Dict[str, Any]], int]:
+    """Drop exact (artist, album) duplicates across cells BEFORE grounding:
+    each duplicate is a paid Spotify search that can only return 'duplicate'."""
+    seen, out = set(), []
+    for s in seeds:
+        key = (s["artist"].strip().lower(), s["album"].strip().lower())
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append(s)
+    return out, len(seeds) - len(out)
+
+
+def enrich(albums: List[Dict[str, Any]], sp) -> List[Dict[str, Any]]:
+    """Rehydrate album metadata the search hit lacks: album_type, release_date,
+    artist_id, artist_genres. Batched (20 albums / 50 artists per call)."""
+    by_id = {a["album_id"]: a for a in albums if a.get("album_id")}
+    ids = list(by_id)
+    artist_ids = {}
+    for i in range(0, len(ids), 20):
+        for alb in sp.albums(ids[i:i + 20])["albums"]:
+            a = by_id.get(alb.get("id"))
+            if not a:
+                continue
+            a["album_type"] = alb.get("album_type", "")
+            a["release_date"] = alb.get("release_date", "")
+            ar = (alb.get("artists") or [{}])[0].get("id")
+            a["artist_id"] = ar or ""
+            if ar:
+                artist_ids[ar] = a
+    for i in range(0, len(artist_ids), 50):
+        chunk = list(artist_ids)[i:i + 50]
+        for ar in sp.artists(chunk)["artists"]:
+            a = artist_ids.get(ar.get("id"))
+            if a:
+                a["artist_genres"] = ar.get("genres") or []
+    for a in albums:
+        a.setdefault("album_type", "")
+        a.setdefault("release_date", "")
+        a.setdefault("artist_id", "")
+        a.setdefault("artist_genres", [])
+        a["source"] = "seed_v2"
+    return albums
+
+
+def yield_report(albums, seeds, discarded=None) -> Dict[str, Any]:
     """Per-cell grounding yield: the completeness evidence for the grid."""
     from collections import defaultdict
     suggested = defaultdict(int)
@@ -199,8 +246,12 @@ def yield_report(albums: List[Dict[str, Any]], seeds: List[Dict[str, Any]]) -> D
         n_g = grounded.get((family, era), 0)
         cells.append({"family": family, "era": era, "suggested": n_sugg,
                       "grounded": n_g, "yield": round(n_g / n_sugg, 2) if n_sugg else 0.0})
-    return {"cells": cells,
-            "low_yield_cells": [c for c in cells if c["yield"] < 0.40]}
+    report = {"cells": cells,
+              "low_yield_cells": [c for c in cells if c["yield"] < 0.40]}
+    if discarded:
+        from collections import Counter
+        report["discarded_status"] = dict(Counter(d.get("status", "?") for d in discarded))
+    return report
 
 
 def main():
@@ -245,12 +296,24 @@ def main():
         print(f"Seeded {len(seeds)} suggestions -> {SEEDS_CACHE}")
 
     print("Grounding against Spotify...")
-    albums, stats = ground_seeds(seeds)
+    import eval_vibe_discovery as harness
+    sp = harness.build_spotify_client()
+    if not sp:
+        raise SystemExit("Spotify credentials not configured (SPOTIPY_CLIENT_ID/SECRET)")
+    seeds, dupes = dedupe_seeds(seeds)
+    print(f"Dropped {dupes} duplicate seeds ({len(seeds)} unique) before grounding")
+    albums, discarded = ground_seeds(seeds, sp)
+    from collections import Counter
+    status_counts = dict(Counter(d.get("status", "?") for d in discarded))
+    print(f"Grounded {len(albums)} suggestions; discarded {len(discarded)}: {status_counts}")
     albums = dedupe(albums)
-    print(f"Grounded {stats['resolved']} suggestions -> {len(albums)} unique albums")
+    print(f"{len(albums)} unique albums after name dedupe; enriching...")
+    albums = enrich(albums, sp)
 
-    report = yield_report(albums, seeds)
-    report["totals"] = stats | {"unique_albums": len(albums)}
+    report = yield_report(albums, seeds, discarded)
+    report["totals"] = {"resolved": len(albums), "discarded": len(discarded),
+                        "discarded_status": status_counts, "duplicate_seeds": dupes,
+                        "unique_albums": len(albums)}
     with open(REPORT_PATH, "w", encoding="utf-8") as f:
         json.dump(report, f, ensure_ascii=False, indent=2)
     low = report["low_yield_cells"]
