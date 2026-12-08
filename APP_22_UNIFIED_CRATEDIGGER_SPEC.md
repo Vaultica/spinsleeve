@@ -125,8 +125,8 @@ Offline, run locally, quarterly at most. No user data.
 **Next: Universe Build v2 (commit `bd37c68` on the PR branch)**
 
 - **Phase 0 — DONE (2026-12-08):** `build_universe.py` now dedupes exact (artist, album) seeds before grounding (each dupe was a paid search returning only "duplicate"), logs a discarded-status Counter into `yield_report.json`, and enriches grounded albums with `album_type` / `release_date` / `artist_id` / `artist_genres` (batched `albums?ids=` / `artists?ids=` rehydration) + `source: seed_v2`. Golden eval 10/10; `test_vibe_llm` 50/50. Next re-seed run ships schema-v2 assets.
-- **Phase 1 — LLM canon re-seed:** ~590 Gemini calls, ~20 min, ~$2 → ~3k unique seeds
-- **Phase 2 — ground canon:** ~3.5k Spotify requests, ~15 min → ~2k albums
+- **Phase 1 — DONE (2026-12-08):** full re-seed via Gemini (590 calls, 0 failures). 7,061 seeds → **4,838 intra-grid duplicates (69%)** — the old 20%-yield mystery was mostly the LLM repeating itself; dedupe now removes that tax before it costs Spotify calls. 2,223 unique seeds → 1,404 grounded (819 discarded: 771 `no_qualifying_match`, 48 `duplicate`) → **1,393 unique albums**, all schema-v2. Takeaway: the seed canon is saturated at ~1.4k — **scale comes from Phase 3, not more seeds.**
+- **Phase 2 — ground canon:** (folded into Phase 1 run; grounding + enrichment now a single pass)
 - **Phase 3 — graph walk (new, the scale lever):** from canon artist ids, `related_artists` + `artist_albums` + batch `albums?ids=` rehydrate; ~6k requests at polite 180 req/min, overnight, $0, checkpointed work queue → **+20–40k albums**; filter `album_type=album` + era caps + popularity floor (mainstream-drift dial)
 - **Phase 4 — APP-18 enrich pass** (macro_genre, derived_moods; ~$1–3)
 - **Phase 5 — embed + ship** (~75 MB matrix, boot budget verified)
