@@ -82,7 +82,8 @@ def run_query(search_user_crate, pool, q: Dict[str, Any]) -> Dict[str, Any]:
         failures.append(f"latency {ms:.0f}ms > {max_ms}ms")
 
     return {"id": q["id"], "query": q["query"], "ms": round(ms), "crate": len(crate),
-            "beyond": len(beyond), "ok": not failures, "failures": failures}
+            "beyond": len(beyond), "ok": not failures, "failures": failures,
+            "beyond_results": beyond[:5]}
 
 
 def main():
@@ -104,8 +105,10 @@ def main():
     if args.query:
         results = search_user_crate("eval-user", args.query, candidate_pool=pool)[0]
         for r in results:
-            print(f"  [{r.get('origin', 'crate'):6s}] {r.get('album_artist_name','?')} - "
-                  f"{r.get('album_name','?')}  ({r.get('vibe_score')})")
+            reasons = "; ".join(r.get("vibe_reasons") or [])
+            artist = r.get('album_artist_name') or r.get('artist_name') or '?'
+            print(f"  [{r.get('origin', 'crate'):6s}] {artist} - "
+                  f"{r.get('album_name','?')}  ({r.get('vibe_score')})  {reasons}")
         print(json.dumps(run_query(search_user_crate, pool, {"id": "adhoc", "query": args.query}), indent=2))
         return
 
@@ -135,6 +138,15 @@ def main():
     print(f"\n{n_ok}/{len(rows)} passed"
           + (f" | known failures: {n_known}" if n_known else "")
           + (f" | skipped: {', '.join(skipped)}" if skipped else ""))
+    # per-query result dump for eyeballing (the numbers alone don't compare digs)
+    for r in rows:
+        if r["ok"] and r["id"] not in known_failures:
+            continue
+        print(f"\n{r['id']} ({r['query']}) — top beyond results:")
+        for t in r.get("beyond_results") or []:
+            reasons = "; ".join(t.get("vibe_reasons") or [])
+            print(f"  {t.get('album_artist_name') or t.get('artist_name') or '?'} - {t.get('album_name','?')} "
+                  f"({t.get('release_year') or '?'})  {reasons}")
     sys.exit(0 if n_ok + n_known == len(rows) and not shifted else 1)
 
 
