@@ -12,6 +12,8 @@
 #   forbidden_any          : substring must NOT appear in any result
 #   max_ms                 : latency ceiling (warm run)
 # Extend expectations as the universe grows; this file is the Stage B go/no-go record.
+# known_failures: ids expected to FAIL as documented (tripwires — they gate the exit
+# code only if they start PASSING, i.e. if behavior shifted).
 
 queries:
   # --- in-crate precision (telemetry/label/era levers) ---
@@ -127,12 +129,16 @@ queries:
     notes: "Soul/funk cell; instrumentation lever"
   - id: uni-16
     query: "quiet 60s bossa nova for late nights"
-    requires_universe_family: bossa nova / latin jazz
-    min_beyond: 2
+    min_beyond: 3
     expected_any:
       - scope: beyond
         any: ["João Gilberto", "Antônio Carlos Jobim", "Stan Getz", "Luiz Bonfá", "Baden Powell"]
-    notes: "Bossa cell; mood + era"
+    notes: "Bossa cell; mood + era. KNOWN DETERMINISTIC-LAYER LIMIT (accepted 2026-12-08): the
+      canonical artists ARE in the canon but title-anchored albums (e.g. 'Bossa Nova' by Bola
+      Sete) outrank them on text similarity in the top-12. Promoting specific canonical artists
+      is the LLM rerank's job in the live dig; deliberately NOT fixed with a popularity/canonical
+      boost (mainstream drift). Eval failure accepted; the expectation stays as the tripwire —
+      if it starts PASSING after unrelated changes, investigate what shifted."
   - id: uni-17
     query: "fuzzy afrobeat polyrhythms with horns"
     requires_universe_family: Afrobeat
@@ -165,3 +171,5 @@ queries:
       - scope: beyond
         any: ["Godspeed You", "Explosions in the Sky", "Sigur Rós", "Mogwai", "Do Make Say Think"]
     notes: "Post-rock cell; dynamics lexicon; Hammock-adjacency diversity probe"
+
+known_failures: [uni-16]

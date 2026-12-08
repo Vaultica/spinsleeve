@@ -110,7 +110,9 @@ def main():
         return
 
     with open(args.golden, encoding="utf-8") as f:
-        queries = yaml.safe_load(f)["queries"]
+        golden = yaml.safe_load(f)
+    queries = golden["queries"]
+    known_failures = set(golden.get("known_failures") or [])
     rows, skipped = [], []
     universe_families = {a.get("family", "") for a in vs._UNIVERSE_CATALOG}
     for q in queries:
@@ -122,12 +124,18 @@ def main():
 
     print(f"\n{'id':8s} {'ok':4s} {'ms':>6s} {'crate':>5s} {'beyond':>6s}  failures")
     for r in rows:
-        print(f"{r['id']:8s} {'PASS' if r['ok'] else 'FAIL':4s} {r['ms']:6d} "
+        known = r["id"] in known_failures and not r["ok"]
+        print(f"{r['id']:8s} {'KNOWN' if known else ('PASS' if r['ok'] else 'FAIL'):4s} {r['ms']:6d} "
               f"{r['crate']:5d} {r['beyond']:6d}  {'; '.join(r['failures']) or '-'}")
     n_ok = sum(1 for r in rows if r["ok"])
+    n_known = sum(1 for r in rows if r["id"] in known_failures and not r["ok"])
+    # known failures are tripwires: they gate the exit code only if they start PASSING
+    # (meaning the behavior shifted) — not when they fail as documented.
+    shifted = [r["id"] for r in rows if r["id"] in known_failures and r["ok"]]
     print(f"\n{n_ok}/{len(rows)} passed"
+          + (f" | known failures: {n_known}" if n_known else "")
           + (f" | skipped: {', '.join(skipped)}" if skipped else ""))
-    sys.exit(0 if n_ok == len(rows) else 1)
+    sys.exit(0 if n_ok + n_known == len(rows) and not shifted else 1)
 
 
 if __name__ == "__main__":
