@@ -39,7 +39,9 @@ _TRANSFORMER_MODEL = None
 _MODEL_INIT_LOCK = threading.Lock()
 _UNIVERSE_MATRIX = None
 _UNIVERSE_CATALOG = []
+_UNIVERSE_CANON_MASK = None  # 1.0 for seed-canon rows, 0.0 for walked rows
 _UNIVERSE_LOADED = False
+CANON_BOOST = 0.15
 
 ICONIC_LABELS = {
     "blue note": "Blue Note",
@@ -113,7 +115,7 @@ def _load_data_assets():
 def _load_universe_assets():
     """APP-22: lazily loads the beyond-crate universe (build_universe.py output).
     Kill switch: missing/empty files -> universe search silently disabled."""
-    global _UNIVERSE_MATRIX, _UNIVERSE_CATALOG
+    global _UNIVERSE_MATRIX, _UNIVERSE_CATALOG, _UNIVERSE_CANON_MASK
     if _UNIVERSE_MATRIX is not None or _UNIVERSE_LOADED:
         return
     u_emb = DATA_DIR / "universe_embeddings.npy"
@@ -128,6 +130,8 @@ def _load_universe_assets():
         if len(catalog) and matrix.shape[0] == len(catalog):
             _UNIVERSE_MATRIX = matrix
             _UNIVERSE_CATALOG = catalog
+            _UNIVERSE_CANON_MASK = np.array(
+                [1.0 if str(a.get("source", "")).startswith("seed") else 0.0 for a in catalog])
             logger.info("Loaded universe: %d albums, matrix %s", len(catalog), matrix.shape)
         else:
             logger.warning("Universe assets mismatched (%d albums vs %s); disabled",
@@ -591,17 +595,25 @@ def _search_universe(q_emb: "np.ndarray", intent: Dict[str, Any],
     funnel here — dot product + light era/genre boosts, owned albums excluded."""
     if _UNIVERSE_MATRIX is None or not len(_UNIVERSE_CATALOG):
         return []
-    sims = _UNIVERSE_MATRIX @ q_emb
+    # Canon-weighted ranking (APP-22): walked albums outnumber the vetted seed canon
+    # ~10:1, and a flat dot product lets lexically-lucky titles bury canonical records
+    # (the 16k dilution regression, eval 19/20 -> 13/20). A fixed +CANON_BOOST for
+    # seed-canon rows restores them without a mainstream-popularity bias.
+    sims_flat = _UNIVERSE_MATRIX @ q_emb
+    if _UNIVERSE_CANON_MASK is not None:
+        scores = sims_flat + CANON_BOOST * _UNIVERSE_CANON_MASK
+    else:
+        scores = sims_flat
     d_start, d_end = intent.get("decade_range") or (None, None)
-    order = np.argsort(-sims)
+    order = np.argsort(-scores)
     out = []
     for idx in order[: top_k * 6]:  # small over-fetch so boosts/filters can reshuffle
         a = _UNIVERSE_CATALOG[int(idx)]
         if str(a.get("album_id", "")) and str(a["album_id"]) in owned_ids:
             continue
-        sim = float(sims[idx])
+        sim = float(sims_flat[idx])
         if sim < 0.25:
-            break
+            continue
         boost = 0.0
         reasons = [f"Vibe Match: {sim:.2f}"]
         if a.get("macro_genre") and a["macro_genre"] in (intent.get("macro_genres") or []):
