@@ -83,3 +83,85 @@ queries:
     max_ms: 800
     min_beyond: 2
     notes: "Warm retrieval budget for both corpora"
+
+  # --- APP-22 breadth extension (2026-12-08): one probe per previously-uncovered family ---
+  - id: uni-11
+    query: "hypnotic krautrock motorik grooves"
+    requires_universe_family: Krautrock
+    min_beyond: 3
+    expected_any:
+      - scope: beyond
+        any: ["Can", "Neu!", "Kraftwerk", "Faust", "Amon Düül", "Harmonia", "Cluster"]
+    notes: "Krautrock cell; motorik lexicon"
+  - id: uni-12
+    query: "deep roots reggae and dub from the 70s"
+    requires_universe_family: dub / reggae
+    min_beyond: 3
+    expected_any:
+      - scope: beyond
+        any: ["King Tubby", "Augustus Pablo", "Burning Spear", "Lee Perry", "Horace Andy", "Culture"]
+    notes: "Dub/reggae cell; era + family"
+  - id: uni-13
+    query: "warm tape-saturated ambient drones"
+    requires_universe_family: ambient
+    min_beyond: 3
+    expected_any:
+      - scope: beyond
+        any: ["Stars of the Lid", "Brian Eno", "William Basinski", "GAS", "Tim Hecker"]
+    notes: "Ambient cell; texture lexicon"
+  - id: uni-14
+    query: "dusty 90s boom bap with jazzy loops"
+    requires_universe_family: boom bap hip-hop
+    min_beyond: 3
+    expected_any:
+      - scope: beyond
+        any: ["DJ Premier", "Pete Rock", "Black Moon", "Mobb Deep", "Gang Starr", "Dilated Peoples"]
+    notes: "Boom bap cell; production lexicon"
+  - id: uni-15
+    query: "southern soul groove with horns"
+    requires_universe_family: soul / funk
+    min_beyond: 3
+    expected_any:
+      - scope: beyond
+        any: ["Stax", "Otis Redding", "Booker T", "Isaac Hayes", "Albert King", "Al Green"]
+    notes: "Soul/funk cell; instrumentation lever"
+  - id: uni-16
+    query: "quiet 60s bossa nova for late nights"
+    requires_universe_family: bossa nova / latin jazz
+    min_beyond: 2
+    expected_any:
+      - scope: beyond
+        any: ["João Gilberto", "Antônio Carlos Jobim", "Stan Getz", "Luiz Bonfá", "Baden Powell"]
+    notes: "Bossa cell; mood + era"
+  - id: uni-17
+    query: "fuzzy afrobeat polyrhythms with horns"
+    requires_universe_family: Afrobeat
+    min_beyond: 2
+    expected_any:
+      - scope: beyond
+        any: ["Fela Kuti", "Antibalas", "Tony Allen", "Orchestra Baobab", "William Onyeabor"]
+    notes: "Afrobeat cell; rhythm + instrumentation"
+  - id: uni-18
+    query: "cold synth-pop from the early 80s"
+    requires_universe_family: synth-pop / new wave
+    min_beyond: 3
+    expected_any:
+      - scope: beyond
+        any: ["Depeche Mode", "New Order", "OMD", "Soft Cell", "Yazoo", "Talk Talk"]
+    notes: "Synth-pop cell; era + mood"
+  - id: uni-19
+    query: "shoegaze walls of guitar noise"
+    requires_universe_family: shoegaze
+    min_beyond: 3
+    expected_any:
+      - scope: beyond
+        any: ["My Bloody Valentine", "Ride", "Slowdive", "Lush", "Pale Saints", "Cocteau Twins"]
+    notes: "Shoegaze cell; texture lexicon"
+  - id: uni-20
+    query: "glacial post-rock building to crescendos"
+    requires_universe_family: post-rock
+    min_beyond: 3
+    expected_any:
+      - scope: beyond
+        any: ["Godspeed You", "Explosions in the Sky", "Sigur Rós", "Mogwai", "Do Make Say Think"]
+    notes: "Post-rock cell; dynamics lexicon; Hammock-adjacency diversity probe"
