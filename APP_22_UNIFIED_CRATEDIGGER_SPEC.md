@@ -122,9 +122,9 @@ Offline, run locally, quarterly at most. No user data.
 | Golden eval | `scripts/ground_truth/unified_vibes.yaml` (10 queries) + `scripts/eval_vibe_unified.py` — **10/10 pass** offline (~20 ms warm); `requires_universe_family` skips gates for not-yet-built cells |
 | Known issues | universe lacks `artist_id`/`artist_genres`/`album_type`/`release_date`/`source` fields (schema upgrade queued); two full-suite test failures are pre-existing on `master` (full-suite pollution: `test_fetch_user_album_data_app16_fields`, `test_low_yield_reports_empty_state_with_counts`), verified via stash |
 
-**Next: Universe Build v2 (not started)**
+**Next: Universe Build v2 (commit `bd37c68` on the PR branch)**
 
-- **Phase 0 — schema upgrade + seed dedupe before grounding** (fixes duplicate tax; log discarded-status breakdown)
+- **Phase 0 — DONE (2026-12-08):** `build_universe.py` now dedupes exact (artist, album) seeds before grounding (each dupe was a paid search returning only "duplicate"), logs a discarded-status Counter into `yield_report.json`, and enriches grounded albums with `album_type` / `release_date` / `artist_id` / `artist_genres` (batched `albums?ids=` / `artists?ids=` rehydration) + `source: seed_v2`. Golden eval 10/10; `test_vibe_llm` 50/50. Next re-seed run ships schema-v2 assets.
 - **Phase 1 — LLM canon re-seed:** ~590 Gemini calls, ~20 min, ~$2 → ~3k unique seeds
 - **Phase 2 — ground canon:** ~3.5k Spotify requests, ~15 min → ~2k albums
 - **Phase 3 — graph walk (new, the scale lever):** from canon artist ids, `related_artists` + `artist_albums` + batch `albums?ids=` rehydrate; ~6k requests at polite 180 req/min, overnight, $0, checkpointed work queue → **+20–40k albums**; filter `album_type=album` + era caps + popularity floor (mainstream-drift dial)
