@@ -76,14 +76,19 @@ def _recall(provider: str, system_prompt: str, user_prompt: str, timeout: float)
 
 
 def seed_cell(provider: str, family: str, era: str, n: int, prompt_tpl: str,
-              timeout: float = 30.0) -> List[Dict[str, Any]]:
-    """One grid cell -> raw LLM album suggestions (ungrounded)."""
+              timeout: float = 30.0, exclude: List[str] = None) -> List[Dict[str, Any]]:
+    """One grid cell -> raw LLM album suggestions (ungrounded).
+    With `exclude`, asks for deeper cuts beyond the canon artists already held."""
     system_prompt = (
         "You are a music knowledge database. Respond in STRICT JSON only, "
         "no markdown, no extra text."
     )
     user_prompt = prompt_tpl.format(n=n, family=family, era_label=era,
                                     era_desc=ERA_DESCRIPTIONS.get(era, era))
+    if exclude:
+        user_prompt += ("\n\nAlready in the collection for this style (do NOT repeat any of "
+                        "these artists; suggest deeper cuts and lesser-known classics instead): "
+                        + ", ".join(sorted(exclude)))
     try:
         data = _recall(provider, system_prompt, user_prompt, timeout)
     except Exception as e:
@@ -155,6 +160,7 @@ def embed_and_ship(albums: List[Dict[str, Any]]) -> Dict[str, int]:
             a.get("album_artist_name") or a.get("artist_name"), a.get("album_name"),
             f"({a.get('release_year') or ''})" if a.get("release_year") else "",
             a.get("family"), a.get("era"),
+            ", ".join(a.get("artist_genres") or []),  # scene anchors for vibe adjectives
         ]))
         for a in albums
     ]
@@ -260,6 +266,9 @@ def main():
     ap.add_argument("--provider", default="gemini", choices=["mistral", "gemini"])
     ap.add_argument("--seeds", default="", help="reuse a cached seeds JSON (skip LLM cost)")
     ap.add_argument("--embed-only", action="store_true", help="re-embed existing catalog")
+    ap.add_argument("--deepen", default="", metavar="FAMILIES",
+                    help="re-seed these families with exclusion lists of existing canon "
+                         "artists, ground, and merge into the shipped universe")
     args = ap.parse_args()
 
     if args.embed_only:
@@ -270,17 +279,36 @@ def main():
 
     grid = load_grid()
     families = grid["families"]
-    if args.families:
-        wanted = {f.strip().lower() for f in args.families.split(",")}
+    catalog_path = os.path.join(OUT_DIR, "universe_catalog.json")
+    with open(catalog_path, encoding="utf-8") as f:
+        existing = json.load(f)
+    if args.deepen:
+        wanted = {f.strip().lower() for f in args.deepen.split(",")}
         families = [f for f in families if f["name"].lower() in wanted]
         if not families:
-            raise SystemExit(f"no families matched: {args.families}")
-
-    if args.seeds:
+            raise SystemExit(f"no families matched: {args.deepen}")
+        seeds = []
+        for fam in families:
+            held = sorted({a["album_artist_name"] for a in existing if a["family"] == fam["name"]})
+            for era in fam["eras"]:
+                for i in range(int(grid.get("samples_per_cell", 2))):
+                    print(f"Deepening [{fam['name']} / {era}] sample {i + 1} "
+                          f"({len(held)} artists excluded)...")
+                    seeds.extend(seed_cell(args.provider, fam["name"], era,
+                                           int(grid.get("albums_per_sample", 30)),
+                                           grid["seed_prompt_template"], exclude=held))
+                    time.sleep(1.0)
+        print(f"Deepen-seeded {len(seeds)} suggestions")
+    elif args.seeds:
         with open(args.seeds, encoding="utf-8") as f:
             seeds = json.load(f)
         print(f"Loaded {len(seeds)} cached seeds")
     else:
+        if args.families:
+            wanted = {f.strip().lower() for f in args.families.split(",")}
+            families = [f for f in families if f["name"].lower() in wanted]
+            if not families:
+                raise SystemExit(f"no families matched: {args.families}")
         seeds = []
         for fam in families:
             for era in fam["eras"]:
@@ -309,6 +337,12 @@ def main():
     albums = dedupe(albums)
     print(f"{len(albums)} unique albums after name dedupe; enriching...")
     albums = enrich(albums, sp)
+    if args.deepen:
+        known = {a["key"] for a in existing}
+        albums = [a for a in albums
+                  if f"{str(a.get('album_artist_name') or a.get('artist_name') or '').strip().lower()}::{str(a.get('album_name', '')).strip().lower()}" not in known]
+        print(f"{len(albums)} albums are new vs the shipped universe")
+        albums = albums + existing
 
     report = yield_report(albums, seeds, discarded)
     report["totals"] = {"resolved": len(albums), "discarded": len(discarded),
