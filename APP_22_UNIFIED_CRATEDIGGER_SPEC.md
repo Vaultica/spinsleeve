@@ -136,6 +136,31 @@ Offline, run locally, quarterly at most. No user data.
 - *Resume by:* rerunning Phase 1 from `scripts/build_universe.py` after Phase 0 edits (seeds cache in `scripts/.cache_universe/` is regenerable)
 - *Deletion list (§8) still pending — Stage B only after eval says the unified path ≥ old discovery*
 
+### 11.1 Session log 2026-12-08 (evening): evaluation infrastructure — the resume point
+
+**Where we stopped:** all code pushed to PR #31 (head `3aaac6c`). The next action belongs to
+the user: **run the blind A/B** (`scripts/ab_vibe_pipelines.py`, below) and grade the sheet.
+Stage B's go/no-go is that measurement, nothing else.
+
+**What was built this session (all on PR #31):**
+
+| Item | State |
+|---|---|
+| Phase 0+1 (builder) | seed dedupe before grounding, discarded-status breakdown, schema v2 (`album_type`/`release_date`/`artist_id`/`artist_genres`/`source`), `--deepen` exclusion-list re-seed. Seed canon saturated at ~1.4k: 69% of raw LLM seeds were intra-grid duplicates |
+| Golden eval 20 queries | `unified_vibes.yaml` — one probe per family; `known_failures: [uni-16]` mechanism (expected-fail tripwire, gates only if it starts passing) |
+| Phase 3 (expansion) | `/related-artists` is DEAD (404, deprecated Nov 2024) — old spike `spike_graph_walk.py` killed it for $0. Replacement: **Last.fm walk** (`scripts/build_universe_walk.py`, needs `LASTFM_API_KEY` in `.env`): top-8 canon seeds/family → getSimilar(10) → Spotify exact-name resolve → artist_albums → remaster-collapse, checkpointed per family in `scripts/.cache_universe/walk/` (**local only, not committed — regenerable in ~75 min for $0**) |
+| Universe asset | **16,159 albums** committed (`data/universe_catalog.json` 7.6 MB + `universe_embeddings.npy` 24.8 MB). Embed text includes artist_genres (scene anchors; recovered 4 eval failures for free) |
+| Ranker lesson | 16k over flat dot product regressed eval 19/20 → 13/20 (lexically-lucky walked titles bury canonical records). Fix in `vibe_search._search_universe`: `CANON_BOOST = 0.15` for `source: seed*` rows → 19/20 + 1 known. **Dropped ideas (do not rebuild without new evidence):** MiniLM title-coherence filter (embeddings carry lexical noise, not genre — Melody's *Echo* Chamber 0.46 vs Cocteau Twins 0.02); shelf-anchor family selection (artist-name lists pollute anchors, misselected shelves) |
+| Production-faithful A/B | `eval_vibe_discovery.py --production --query "..."`: the OLD harness had drifted (stale pre-APP-21 recall prompt, own resolver). `run_production_dig()` now calls the real `services/vibe_discovery` (compiler intent → APP-21 recall prompt → production resolver → rerank=1) with the snapshot catalog. NOTE: production dig is generative — single runs differ from app digs (LLM dice + 6h Datastore cache). Judge distributions, not single digs |
+| **Blind A/B (the Stage B instrument)** | `scripts/ab_vibe_pipelines.py`: `emit --samples 3` runs 20 golden queries × (production ×3 unioned + unified ×1), writes a shuffled blind grading CSV to `scripts/.cache_universe/ab/grading_*.csv` (source key hidden in `key_*.csv`). User grades `fit=1/0`, then `score --judged <csv>` → per-pipeline hit rate, fitting-albums/query coverage, verdict (unified wins / production wins / tie). **This verdict is the Stage B go/no-go** |
+
+**Resume checklist (in order):**
+1. Checkout PR #31 branch; `.env` needs `GEMINI_API_KEY`, `SPOTIPY_CLIENT_ID/SECRET`, `LASTFM_API_KEY` (all were present).
+2. Run `.venv/bin/python3 scripts/ab_vibe_pipelines.py emit --samples 3` (~15 min, <$1), grade the CSV, run `score`.
+3. If unified ≥ production → Stage B: flip the `origin: "beyond"` UI filter (`explorer.html:2234`), delete the old recall/grounding funnel per §8, ship.
+4. If production wins → pull ONE lever, rerun A/B: (a) `--deepen` the families where production found gems the universe lacks; (b) tune `CANON_BOOST` / add the §10.3 hybrid escape hatch (universe first, production fallback on weak retrieval); (c) richer seed canon last.
+5. Outstanding nits: catalog snapshots diverge (`src/report_v2/data/catalog_cache.json` 2,115 vs `scripts/.cache_vibe/catalog_cache.json` 2,188 — unify); optional `--live` mode for unified (LLM intent+rerank in ad-hoc eval) for full symmetry; local `.venv` has sentence-transformers/spotipy/yaml.
+
 ---
 
 *End of APP-22 spec.*
