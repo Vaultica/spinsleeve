@@ -172,6 +172,7 @@ Features are indexed with unique alphanumeric category codes. Prioritization and
 | **`APP-17`**    | ✅ ~~Unified Crate Workspace: Combined Saved Library, Unowned Crate & Crate Digger Mode~~               | Core App            | 6–8 hours        | Completed (`v2.8.3`): Consolidated Saved Vinyl & Streamed/Unowned crates, dynamic macro-genre filtering, unified 2-row control deck. |
 | **`APP-18`**    | ✅ ~~Zero-Shot Semantic Text Classification & Adaptive Taxonomy~~                                      | Core App            | 6–8 hours        | Completed (`v2.8.7`: `sentence-transformers/all-MiniLM-L6-v2` semantic classification in `classifier.py`, profiling reports).      |
 | **`APP-19`**    | ✅ ~~Natural Language "Vibe Digger" & Semantic Crate Discovery~~                                        | Core App            | 6–8 hours        | ✅ **Completed** (`v2.9.0`): Model 2 Multi-Intent Hybrid Ranker, in-memory flat vector matrix, gatefold record label imprints, unified crate navigation. Boot warm-up hardening (thread-safe model init, visible diagnostics) in `v2.9.2`. |
+| **`APP-23`**    | Crate Digger Reliability & Latency Spike (Prod Hardening)                                              | Core App            | 3–5 days         | 🎯 **Next spike**: LLM timeout/retry hardening, graceful grounding decay (never empty), universe-as-resolution-cache for faster beyond-crate digs, compiler-intent-driven in-crate ranking. Evidence + referee: parked `feat/app-22-unified-cratedigger-stage-a` (spec §11.2 A/B verdict). |
 | **`POLISH-01`** | ✅ ~~Harmonise "Heavy Rotation" Filter & Simplify Crate Digger~~                                        | Tactical Polish     | 2–3 hours        | Completed (`v2.2.1`)                                                                                                                 |
 | **`POLISH-02`** | ✅ ~~Library Explorer Heavy Rotation Initial Sort (Strict 30D on Load)~~                                | Tactical Polish     | 1 hour           | Completed (`v2.2.2`)                                                                                                                 |
 | **`POLISH-03`** | ✅ ~~Play Count Badge Refinement (Decimal Plays / Newly Added)~~                                        | Tactical Polish     | 1–2 hours        | Completed (`v2.2.2`)                                                                                                                 |
@@ -543,6 +544,24 @@ Features are indexed with unique alphanumeric category codes. Prioritization and
   4. **Unified Crate UI Integration:** Toggle in `explorer.html` between `[ 🔍 Exact Search ]` and `[ 🔮 Vibe Digger ]` with real-time similarity badges and matched mood/tag highlights.
   5. **Verified Prototype:** Validated in `scripts/eval_vibe_search.py` across 2,115 library albums.
 * **Effort & Complexity:** ~6–8 hours (1 day) • **Complexity:** **Medium-High**
+
+---
+
+#### `APP-23`: Crate Digger Reliability & Latency Spike (Prod Hardening) [🎯 Next]
+* **Problem:**
+  The live APP-21 dig pipeline has three failure classes observed in production:
+  1. **Degraded/failed digs** — Mistral read timeout (2.5s) silently drops digs to the backup heuristic engine; grounding shortfalls return "Couldn't ground enough real albums" instead of partial results.
+  2. **Slow beyond-crate digs** — latency is dominated by sequential Spotify resolution of LLM-recalled names, not the LLM call itself.
+  3. **Weak in-crate ranking** — the deterministic ranker runs on regex-heuristic intent (`extract_query_intent`), so basic genre / era / record-label / heavy-rotation queries miss.
+* **Context (APP-22 A/B verdict, spec §11.2 on branch `feat/app-22-unified-cratedigger-stage-a`):**
+  Blind A/B over 20 golden queries: production generative dig ~89–94% precision vs unified deterministic retrieval ~51%; an LLM rerank over the top-30 candidates moved precision only +1.8pp — the gap is **recall-bound, not ordering-bound**. The unified-pipeline experiment is parked; its reusable assets survive on the branch: 16,159-album grounded universe (`universe_catalog.json` + embeddings), golden eval panel, blind A/B harness with grade carry-over (`--pipelines` / `--reuse`).
+* **Levers (in order):**
+  1. **LLM timeout/retry hardening** (~0.5d): raise/retry the 2.5s read timeout, serve stale cache on provider failure, pre-warm the compiler call in parallel with catalog fetch. Removes most degraded-dig experiences.
+  2. **Compiler-intent-driven in-crate ranking** (~1–2d): feed the LLM compiler's structured intent (decade_range, label, macro_genres, telemetry_scope) — already paid for on beyond-crate digs — into the deterministic `search_user_crate` scorer. LLM parses once, deterministic scorer ranks ~2k albums in ms.
+  3. **Graceful grounding decay + universe-as-resolution-cache** (~1d): progressively lower the grounding threshold instead of erroring; resolve LLM-recalled names against the parked 16k grounded universe first (instant, free), Spotify only for misses. Fixes "always suggests something" AND beyond-crate latency in one move.
+  4. **Golden eval referee** ($0 build): extend the panel with the failing query classes (folk, label, era, rotation); each lever gets a blind before/after via the surviving A/B harness.
+* **Open design decision:** shipping the 7.6 MB universe catalog with the app vs lazy-fetching it (needed for lever 3).
+* **Effort & Complexity:** ~3–5 days • **Complexity:** **Medium**
 
 ---
 
