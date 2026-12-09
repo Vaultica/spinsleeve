@@ -452,11 +452,37 @@ def _run_llm_pipeline(user_id: str, query: str, scope: str, horizon: str,
     caller = _PROVIDER_CALLERS[provider]
 
     if mode == "rerank":
+        pool = candidate_pool if candidate_pool is not None else fetch_candidate_pool(user_id, scope, horizon)
+        # APP-23 lever 2: select the rerank candidate pool with the LLM compiler's
+        # structured intent (era/label/genre/rotation), not just the regex heuristic —
+        # otherwise the right albums never reach the top-30 for basic genre/era/label
+        # queries. Compiler runs in parallel with the pool fetch; heuristic intent is
+        # the fallback if the compiler call fails.
+        llm_intent_result: Dict[str, Any] = {}
+
+        def _call_compiler_for_pool() -> None:
+            try:
+                llm_intent_result["intent"] = caller(
+                    "compiler", _COMPILER_SYSTEM_PROMPT,
+                    f"Vibe request: {query}\nLibrary scope: {scope}\nTime horizon: {horizon}")
+            except Exception as e:
+                llm_intent_result["error"] = e
+
+        compiler_thread = threading.Thread(target=_call_compiler_for_pool, name="vibe-compiler-pool", daemon=True)
+        compiler_thread.start()
+        heuristic_intent = extract_query_intent(query, catalog=pool)
+        compiler_thread.join()
+        pool_intent = heuristic_intent
+        if "intent" in llm_intent_result:
+            try:
+                pool_intent = _merge_intents(heuristic_intent, validate_compiler_intent(llm_intent_result["intent"]))
+            except Exception as e:
+                logger.warning("Rerank pool intent merge failed, using heuristic intent: %s", e)
         base_results, base_intent = search_user_crate(
             user_id, query, scope=scope, horizon=horizon,
             top_k=RERANK_POOL_SIZE,
-            candidate_pool=candidate_pool if candidate_pool is not None
-            else fetch_candidate_pool(user_id, scope, horizon),
+            candidate_pool=pool,
+            precomputed_intent=pool_intent,
         )
         rows = [_compact_album_row(a) for a in base_results]
         valid_ids = {row["album_id"] for row in rows if row["album_id"]}

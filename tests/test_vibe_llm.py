@@ -757,5 +757,26 @@ class TestApp23Hardening(unittest.TestCase):
         self.assertTrue(mock_ds_get.call_args_list[1].kwargs.get("allow_stale"))
 
 
+    @patch("services.datastore.get_vibe_search_from_datastore", return_value=None)
+    @patch("services.vibe_llm._memory_get", return_value=None)
+    @patch("services.vibe_search.fetch_candidate_pool", return_value=[{"album_id": "alb_1"}])
+    @patch("services.vibe_search.search_user_crate")
+    @patch("services.vibe_llm._PROVIDER_CALLERS", {"mistral": lambda kind, s, u: {
+        "macro_genres": ["Jazz"], "moods": ["nocturnal"], "era_min": 1960, "era_max": 1969,
+        "excluded_moods": [], "expanded_terms": [], "ranked": [{"album_id": "alb_1", "reason": "fits"}]}})
+    def test_rerank_pool_uses_compiler_intent(self, mock_search, mock_pool,
+                                              _mem, _ds):
+        # APP-23 lever 2: the rerank candidate pool is selected with merged compiler
+        # intent (era/genre/label), not the bare heuristic parse.
+        mock_search.return_value = ([{"album_id": "alb_1", "album_name": "A",
+                                      "album_artist_name": "X"}], {"clean_vibe_query": "jazz"})
+        payload = llm_vibe_search("u1-app23", "60s jazz at midnight - pool intent probe", provider="mistral",
+                                  mode="rerank", top_k=3)
+        kwargs = mock_search.call_args.kwargs
+        self.assertIn("macro_genres", kwargs["precomputed_intent"])
+        self.assertEqual(kwargs["precomputed_intent"]["macro_genres"], ["Jazz"])
+        self.assertEqual(list(kwargs["precomputed_intent"].get("decade_range") or []), [1960, 1969])
+
+
 if __name__ == "__main__":
     unittest.main()
