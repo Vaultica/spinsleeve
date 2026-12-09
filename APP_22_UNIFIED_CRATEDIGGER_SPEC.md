@@ -164,3 +164,30 @@ Stage B's go/no-go is that measurement, nothing else.
 ---
 
 *End of APP-22 spec.*
+
+### 11.2 Session log 2026-12-09: A/B verdict — Stage B gate stays shut, experiment parked
+
+**The measurement (blind A/B, 20 golden queries, `scripts/ab_vibe_pipelines.py`):**
+
+| pipeline | graded | hit rate (fit=1) |
+|---|---|---|
+| production (APP-21 generative dig) | 124–88 rows across runs | ~89–94% |
+| unified (deterministic MiniLM over 16k universe) | 361–358 | ~51% |
+| unified + LLM rerank of top-30 | 298 (mostly reused grades) | 53.0% |
+
+**Verdict:** production wins decisively. The decisive negative result: adding an LLM
+rerank over the unified candidate list moved precision only +1.8pp (51.2% → 53.0%).
+The reranker reorders candidates; it cannot fix recall — the deterministic retrieval
+is surfacing ~half off-vibe albums into its top-30 in the first place. Ordering was
+never the bottleneck.
+
+**Decision:** park the unified pipeline experiment. PR #31 is closed unmerged, keeping
+all assets for the record: the 16,159-album grounded universe (`universe_catalog.json`
++ embeddings), schema v2 builder, golden eval panel, and the reusable blind A/B
+harness (now with `--pipelines` and `--reuse` so prior grades carry over). In-crate
+and beyond-crate digging stay on the production APP-21 pipeline.
+
+**If this is ever reopened**, the evidence points at the lever to pull first: not
+reranking, but recall quality — either a much richer universe metadata schema
+(descriptions/moods per album) so MiniLM has something to match on, or accepting
+LLM-in-the-loop retrieval (which is what production already does, at its known cost).

@@ -431,7 +431,8 @@ def _keep_beyond(ordered: List[Dict[str, Any]], top_k: int, beyond_cap: int = 12
 # ---------------------------------------------------------------------------
 
 def _run_llm_pipeline(user_id: str, query: str, scope: str, horizon: str,
-                      provider: str, mode: str, top_k: int) -> Dict[str, Any]:
+                      provider: str, mode: str, top_k: int,
+                      candidate_pool: Optional[List[Dict[str, Any]]] = None) -> Dict[str, Any]:
     from services.vibe_search import fetch_candidate_pool, extract_query_intent, search_user_crate
     caller = _PROVIDER_CALLERS[provider]
 
@@ -439,7 +440,8 @@ def _run_llm_pipeline(user_id: str, query: str, scope: str, horizon: str,
         base_results, base_intent = search_user_crate(
             user_id, query, scope=scope, horizon=horizon,
             top_k=RERANK_POOL_SIZE,
-            candidate_pool=fetch_candidate_pool(user_id, scope, horizon),
+            candidate_pool=candidate_pool if candidate_pool is not None
+            else fetch_candidate_pool(user_id, scope, horizon),
         )
         rows = [_compact_album_row(a) for a in base_results]
         valid_ids = {row["album_id"] for row in rows if row["album_id"]}
@@ -506,7 +508,8 @@ def _run_llm_pipeline(user_id: str, query: str, scope: str, horizon: str,
 
 def llm_vibe_search(user_id: str, query: str, scope: str = "saved", horizon: str = "all_time",
                     provider: Optional[str] = "auto", mode: Optional[str] = None,
-                    top_k: int = 15) -> Dict[str, Any]:
+                    top_k: int = 15,
+                    candidate_pool: Optional[List[Dict[str, Any]]] = None) -> Dict[str, Any]:
     """
     Entry point for the LLM-upgraded Vibe Digger (APP-19).
 
@@ -537,7 +540,8 @@ def llm_vibe_search(user_id: str, query: str, scope: str = "saved", horizon: str
         return _sanitize_payload(payload)
 
     try:
-        payload = _run_llm_pipeline(user_id, query, scope, horizon, resolved_provider, resolved_mode, top_k)
+        payload = _run_llm_pipeline(user_id, query, scope, horizon, resolved_provider, resolved_mode, top_k,
+                                    candidate_pool=candidate_pool)
     except Exception as e:
         logger.warning("[%s] Vibe LLM (%s/%s) failed after %dms, falling back to heuristic ranker: %s",
                        user_id, resolved_provider, resolved_mode,

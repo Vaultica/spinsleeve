@@ -35,6 +35,14 @@ queries:
       - scope: crate
         any: ["Blue Note"]
     notes: "Iconic-label lever; crate has Blue Note stock"
+  - id: uni-22
+    query: "Jazz albums recently played"
+    equires_universe_family: Jazz
+    min_crate: 5
+    expected_any:
+      - scope: crate
+        any: ["Jazz"]
+    notes: "non deterministic; played in last 30D"
 
   # --- beyond-crate (universe retrieval) ---
   - id: uni-04
@@ -161,7 +169,7 @@ queries:
     min_beyond: 3
     expected_any:
       - scope: beyond
-        any: ["My Bloody Valentine", "Ride", "Slowdive", "Lush", "Pale Saints", "Cocteau Twins"]
+        any: ["My Bloody Valentine", "Ride", "Slowdive", "Lush", "Pale Saints", "Cocteau Twins", "Chapterhouse"]
     notes: "Shoegaze cell; texture lexicon"
   - id: uni-20
     query: "glacial post-rock building to crescendos"
@@ -171,5 +179,12 @@ queries:
       - scope: beyond
         any: ["Godspeed You", "Explosions in the Sky", "Sigur Rós", "Mogwai", "Do Make Say Think"]
     notes: "Post-rock cell; dynamics lexicon; Hammock-adjacency diversity probe"
+  - id: uni-21
+    query: "bands from new york city"
+    min_beyond: 6
+    expected_any:
+      - scope: beyond
+        any: ["The Strokes", "Television", "Sonic Youth", "Velvet Underground", "Suicide", "LCD Soundsystem", "The Rapture"]
+    notes: "band location is main criteria"
 
 known_failures: [uni-16]

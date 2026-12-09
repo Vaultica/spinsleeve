@@ -50,6 +50,15 @@ def unified_dig(query, pool):
              r.get("album_name", ""), r.get("release_year")) for r in results]
 
 
+def unified_rerank_dig(query, pool):
+    """Unified retrieval + LLM rerank of the top-30 deterministic candidates (incl. beyond-crate)."""
+    from services.vibe_llm import llm_vibe_search
+    payload = llm_vibe_search("eval-rerank", query, mode="rerank", top_k=12,
+                              candidate_pool=pool)
+    return [(r.get("album_artist_name") or r.get("artist_name") or "?",
+             r.get("album_name", ""), r.get("release_year")) for r in payload["results"]]
+
+
 def production_dig_union(query, albums, samples):
     """N generative runs of the exact production dig, unioned (order = first seen)."""
     from eval_vibe_discovery import run_production_dig
@@ -73,29 +82,49 @@ def production_dig_union(query, albums, samples):
     return out
 
 
+def load_reuse_grades(paths):
+    """Loads previously graded sheets -> {(query_id, artist, album): fit} so old
+    judgments carry over to new emit runs (rows matched by query + album identity)."""
+    known = {}
+    for path in paths or []:
+        with open(path, encoding="utf-8") as f:
+            for r in csv.DictReader(f):
+                if r["fit"].strip():
+                    k = (r["query_id"], r["artist"].strip().lower(), r["album"].strip().lower())
+                    known[k] = r["fit"].strip()
+    return known
+
+
+DIGGERS = {
+    "production": lambda q, pool, samples: production_dig_union(q, pool, samples),
+    "unified": lambda q, pool, samples: unified_dig(q, pool),
+    "unified_rerank": lambda q, pool, samples: unified_rerank_dig(q, pool),
+}
+
+
 def cmd_emit(args):
     import json as _json
     with open(CATALOG, encoding="utf-8") as f:
         pool = _json.load(f)
     albums = pool
+    reuse = load_reuse_grades(args.reuse)
     rows, key = [], {}
     rid = 0
+    reused = 0
     for qid, query in load_queries():
         print(f"[{qid}] {query}")
-        uni = unified_dig(query, pool)
-        print(f"    unified: {len(uni)} results")
-        prod = production_dig_union(query, albums, args.samples)
-        print(f"    production union: {len(prod)} results")
-        for artist, album, year in prod:
-            rows.append({"row_id": f"r{rid}", "query_id": qid, "query": query,
-                         "artist": artist, "album": album, "year": year or "", "fit": ""})
-            key[f"r{rid}"] = "production"
-            rid += 1
-        for artist, album, year in uni:
-            rows.append({"row_id": f"r{rid}", "query_id": qid, "query": query,
-                         "artist": artist, "album": album, "year": year or "", "fit": ""})
-            key[f"r{rid}"] = "unified"
-            rid += 1
+        for pipe in args.pipelines.split(","):
+            artist_albums = DIGGERS[pipe](query, albums, args.samples)
+            print(f"    {pipe}: {len(artist_albums)} results")
+            for artist, album, year in artist_albums:
+                fit = reuse.get((qid, artist.strip().lower(), album.strip().lower()), "")
+                if fit:
+                    reused += 1
+                rows.append({"row_id": f"r{rid}", "query_id": qid, "query": query,
+                             "artist": artist, "album": album, "year": year or "", "fit": fit})
+                key[f"r{rid}"] = pipe
+                rid += 1
+        time.sleep(1.0)
     random.shuffle(rows)
     os.makedirs(AB_DIR, exist_ok=True)
     ts = time.strftime("%Y%m%d-%H%M%S")
@@ -107,8 +136,9 @@ def cmd_emit(args):
         w.writerows(rows)
     with open(sheet.replace("grading_", "key_"), "w", encoding="utf-8") as f:
         _json.dump(key, f, indent=1)
+    todo = sum(1 for r in rows if not r["fit"])
     print(f"\nBlind grading sheet -> {sheet}")
-    print(f"(source key hidden in {os.path.basename(sheet.replace('grading_', 'key_'))})")
+    print(f"Reused {reused} grades from previous sheets; {todo} rows still need grading.")
     print("Grade each row: fit=1 if the album fits the vibe, 0 if not. Then:")
     print(f"  .venv/bin/python3 {os.path.abspath(__file__)} score --judged {sheet}")
 
@@ -152,6 +182,10 @@ def main():
     ap.add_argument("mode", choices=["emit", "score"])
     ap.add_argument("--samples", type=int, default=3,
                     help="production dig samples per query (unioned)")
+    ap.add_argument("--pipelines", default="production,unified",
+                    help="comma list: production, unified, unified_rerank")
+    ap.add_argument("--reuse", action="append",
+                    help="previously graded CSV whose fit values carry over (repeatable)")
     ap.add_argument("--judged", help="graded CSV for score mode")
     args = ap.parse_args()
     if args.mode == "emit":
