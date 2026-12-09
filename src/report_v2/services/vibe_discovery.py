@@ -24,7 +24,7 @@ import requests
 
 from services.vibe_llm import (
     VibeLLMError, _extract_json, _PROVIDER_CALLERS, validate_compiler_intent,
-    validate_rerank_output, _sanitize_payload, _llm_timeout,
+    validate_rerank_output, _sanitize_payload, _llm_timeout, post_with_retry,
     _COMPILER_SYSTEM_PROMPT, _RERANK_SYSTEM_PROMPT, MISTRAL_API_URL, GEMINI_API_URL,
     DEFAULT_MISTRAL_COMPILER_MODEL, DEFAULT_GEMINI_MODEL
 )
@@ -205,7 +205,7 @@ def _call_llm_recall(provider: str, system_prompt: str, user_prompt: str) -> Dic
         if not api_key:
             raise VibeLLMError("MISTRAL_API_KEY not configured")
         model = _safe_str(os.environ.get("MISTRAL_COMPILER_MODEL")) or DEFAULT_MISTRAL_COMPILER_MODEL
-        res = requests.post(
+        res = post_with_retry(
             MISTRAL_API_URL,
             headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
             json={
@@ -228,7 +228,7 @@ def _call_llm_recall(provider: str, system_prompt: str, user_prompt: str) -> Dic
         if not api_key:
             raise VibeLLMError("GEMINI_API_KEY not configured")
         model = _safe_str(os.environ.get("GEMINI_MODEL")) or DEFAULT_GEMINI_MODEL
-        res = requests.post(
+        res = post_with_retry(
             GEMINI_API_URL.format(model=model),
             headers={"x-goog-api-key": api_key, "Content-Type": "application/json"},
             json={
@@ -458,6 +458,20 @@ def _compute_discovery_payload(user_id: str, query: str, resolved_provider: str,
         return _sanitize_payload(payload)
     except Exception as e:
         logger.error("[%s] Vibe discovery failed (%s): %s", user_id, type(e).__name__, e, exc_info=True)
+        # APP-23 lever 1: a stale cached discovery beats the crate-fallback banner
+        try:
+            from services.vibe_llm import build_cache_key
+            stale = get_vibe_search_from_datastore(
+                user_id, build_cache_key(user_id, query, "discovery", "all_time",
+                                         resolved_provider, mode="discovery"),
+                allow_stale=True)
+            if stale and isinstance(stale, dict) and stale.get("results"):
+                logger.info("[%s] Vibe discovery served stale cache after failure", user_id)
+                stale = dict(stale)
+                stale["stale"] = True
+                return _sanitize_payload(stale)
+        except Exception as cache_err:
+            logger.warning("[%s] Stale discovery cache fallback failed: %s", user_id, cache_err)
         elapsed = (time.perf_counter() - started) * 1000.0
         return _sanitize_payload({
             "query": query,
@@ -609,7 +623,7 @@ def _call_llm_text(provider: str, system_prompt: str, user_prompt: str) -> str:
         if not api_key:
             raise VibeLLMError("MISTRAL_API_KEY not configured")
         model = _safe_str(os.environ.get("MISTRAL_COMPILER_MODEL")) or DEFAULT_MISTRAL_COMPILER_MODEL
-        res = requests.post(
+        res = post_with_retry(
             MISTRAL_API_URL,
             headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
             json={
@@ -631,7 +645,7 @@ def _call_llm_text(provider: str, system_prompt: str, user_prompt: str) -> str:
     if not api_key:
         raise VibeLLMError("GEMINI_API_KEY not configured")
     model = _safe_str(os.environ.get("GEMINI_MODEL")) or DEFAULT_GEMINI_MODEL
-    res = requests.post(
+    res = post_with_retry(
         GEMINI_API_URL.format(model=model),
         headers={"x-goog-api-key": api_key, "Content-Type": "application/json"},
         json={

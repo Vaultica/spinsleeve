@@ -138,19 +138,22 @@ def save_catalog_to_datastore(user_id, data):
         logger.warning("[%s] Failed to save catalog to Cloud Datastore cache: %s", user_id, e)
 
 
-def get_vibe_search_from_datastore(user_id, cache_key_name):
-    """Retrieves a cached Vibe Digger LLM response payload from Cloud Datastore (APP-19)."""
+def get_vibe_search_from_datastore(user_id, cache_key_name, allow_stale=False):
+    """Retrieves a cached Vibe Digger LLM response payload from Cloud Datastore (APP-19).
+    allow_stale=True skips the TTL check — used as a last-resort fallback when the
+    LLM provider is down (APP-23 lever 1: a stale result beats an empty one)."""
     try:
         ds_client = get_datastore_client()
         key = ds_client.key("VibeSearchCache", cache_key_name)
         entity = ds_client.get(key)
         if not entity:
             return None
-        updated_at = entity.get("updated_at")
-        if updated_at:
-            age = time.time() - updated_at.timestamp() if hasattr(updated_at, "timestamp") else 0
-            if age > VIBE_SEARCH_CACHE_TTL:
-                return None
+        if not allow_stale:
+            updated_at = entity.get("updated_at")
+            if updated_at:
+                age = time.time() - updated_at.timestamp() if hasattr(updated_at, "timestamp") else 0
+                if age > VIBE_SEARCH_CACHE_TTL:
+                    return None
         raw_bytes = entity.get("compressed_payload")
         if not raw_bytes:
             return None

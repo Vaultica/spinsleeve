@@ -19,6 +19,8 @@ import math
 import unittest
 from unittest.mock import patch, MagicMock
 
+import requests
+
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "src", "report_v2")))
 
 from services import vibe_llm
@@ -715,6 +717,44 @@ class TestEvalHarnessQueries(unittest.TestCase):
         for query in module.VIBE_EVAL_QUERIES:
             self.assertIsInstance(query, str)
             self.assertGreater(len(query.strip()), 5)
+
+
+class TestApp23Hardening(unittest.TestCase):
+    """APP-23 lever 1: transient-failure retry + stale-cache fallback."""
+
+    @patch("services.vibe_llm.requests.post")
+    @patch("services.vibe_llm.time.sleep")
+    def test_post_with_retry_recovers_from_transient_timeout(self, mock_sleep, mock_post):
+        ok = MagicMock(status_code=200)
+        ok.json.return_value = {"choices": [{"message": {"content": '{"ranked": []}'}}]}
+        mock_post.side_effect = [requests.exceptions.ReadTimeout("read timed out"), ok]
+        res = vibe_llm.post_with_retry("https://example.invalid", json={}, timeout=2.5)
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(mock_post.call_count, 2)
+        mock_sleep.assert_called_once()
+
+    @patch("services.vibe_llm.requests.post")
+    @patch("services.vibe_llm.time.sleep")
+    def test_post_with_retry_gives_up_after_attempts(self, mock_sleep, mock_post):
+        mock_post.side_effect = requests.exceptions.ReadTimeout("read timed out")
+        with self.assertRaises(requests.exceptions.ReadTimeout):
+            vibe_llm.post_with_retry("https://example.invalid", attempts=2)
+        self.assertEqual(mock_post.call_count, 2)
+
+    @patch("services.datastore.get_vibe_search_from_datastore")
+    @patch("services.vibe_llm.requests.post")
+    def test_stale_cache_served_on_provider_failure(self, mock_post, mock_ds_get):
+        mock_post.side_effect = requests.exceptions.ReadTimeout("read timed out")
+        stale = {"query": "jazz", "engine": "mistral:compiler", "results": [{"album_id": "alb_1"}]}
+        # first call = fresh TTL-checked read (miss), second = allow_stale fallback read
+        mock_ds_get.side_effect = [None, stale]
+        with patch.dict(os.environ, {"MISTRAL_API_KEY": "test-key"}):
+            with patch("services.datastore.get_vibe_search_from_datastore", mock_ds_get):
+                payload = llm_vibe_search("u1", "jazz", provider="mistral", top_k=3)
+        self.assertTrue(payload.get("stale"))
+        self.assertTrue(payload.get("cached"))
+        self.assertEqual(mock_ds_get.call_count, 2)
+        self.assertTrue(mock_ds_get.call_args_list[1].kwargs.get("allow_stale"))
 
 
 if __name__ == "__main__":

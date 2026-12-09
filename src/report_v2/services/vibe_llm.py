@@ -98,6 +98,21 @@ def _llm_timeout() -> float:
     return max(1.0, min(10.0, timeout))
 
 
+def post_with_retry(url: str, attempts: int = 2, **kwargs) -> "requests.Response":
+    """POST with one bounded retry for transient network failures (APP-23 lever 1).
+    A 2.5s read timeout against a loaded provider is often transient; a single
+    retry converts most of those into successes without material latency cost."""
+    last_exc: Exception = RuntimeError("unreachable")
+    for attempt in range(max(1, attempts)):
+        try:
+            return requests.post(url, **kwargs)
+        except (requests.Timeout, requests.ConnectionError) as e:
+            last_exc = e
+            if attempt < attempts - 1:
+                time.sleep(0.4 * (attempt + 1))
+    raise last_exc
+
+
 def resolve_provider_mode(provider: Optional[str], mode: Optional[str]) -> Tuple[Optional[str], str]:
     """Normalizes provider/mode request params; returns (None, 'heuristic') when the LLM is off."""
     p = (str(provider) if provider is not None else "").strip().lower() or "auto"
@@ -221,7 +236,7 @@ def _call_mistral(kind: str, system_prompt: str, user_prompt: str) -> Dict[str, 
         DEFAULT_MISTRAL_RERANKER_MODEL if kind == "rerank" else DEFAULT_MISTRAL_COMPILER_MODEL,
     )
     try:
-        res = requests.post(
+        res = post_with_retry(
             MISTRAL_API_URL,
             headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
             json={
@@ -259,7 +274,7 @@ def _call_gemini(kind: str, system_prompt: str, user_prompt: str) -> Dict[str, A
         raise VibeLLMError("GEMINI_API_KEY not configured")
     model = os.environ.get("GEMINI_MODEL", DEFAULT_GEMINI_MODEL)
     try:
-        res = requests.post(
+        res = post_with_retry(
             GEMINI_API_URL.format(model=model),
             headers={"x-goog-api-key": api_key, "Content-Type": "application/json"},
             json={
@@ -546,6 +561,18 @@ def llm_vibe_search(user_id: str, query: str, scope: str = "saved", horizon: str
         logger.warning("[%s] Vibe LLM (%s/%s) failed after %dms, falling back to heuristic ranker: %s",
                        user_id, resolved_provider, resolved_mode,
                        int((time.monotonic() - started) * 1000), e)
+        # APP-23 lever 1: a stale cached result beats degrading to the heuristic engine
+        try:
+            from services.datastore import get_vibe_search_from_datastore
+            stale = get_vibe_search_from_datastore(user_id, cache_key, allow_stale=True)
+            if stale is not None:
+                payload = dict(stale)
+                payload["cached"] = True
+                payload["stale"] = True
+                logger.info("[%s] Vibe LLM served stale cache after provider failure", user_id)
+                return _sanitize_payload(payload)
+        except Exception as cache_err:
+            logger.warning("[%s] Stale vibe cache fallback failed: %s", user_id, cache_err)
         payload = _heuristic_payload(user_id, query, scope, horizon, top_k)
         payload["fallback"] = True
         payload["fallback_reason"] = safe_str(e)
