@@ -42,12 +42,13 @@ MAX_RESOLVED = 12
 MATCH_THRESHOLD = 0.60
 YEAR_TOLERANCE = 2
 REASON_CHARS = 80
-MIN_RESULTS = 3          # spec 9.2: fewer grounded albums than this -> empty state
+MIN_RESULTS = 3          # APP-23 lever 3b: fewer grounded than this -> low_yield flag (partial results still returned)
 PREWARM_DAILY_CAP = 400  # spec 6: per-instance daily pre-warm guard
 JOB_PENDING_STALE_SECONDS = 30  # a pending job older than this is considered dead (Cloud Run throttling)
 
 _prewarm_counter_lock = threading.Lock()
 _prewarm_counter = {"date": "", "count": 0}
+_UNIVERSE_RESOLVE_INDEX: Optional[Dict[Tuple[str, str], Dict[str, Any]]] = None
 
 
 def _env_int(name: str, default: int) -> int:
@@ -304,13 +305,123 @@ def _candidate_hits(s: Dict[str, Any], sp) -> Tuple[List[Dict[str, Any]], str]:
     return _search_albums(sp, f"artist:{s['artist']}", 30), "artist-discography"
 
 
+def _universe_resolve_index() -> Dict[Tuple[str, str], Dict[str, Any]]:
+    """Lazily builds a normalized (artist, album) -> record index over the APP-22
+    grounded universe (16k real albums). Used as an instant, free resolution cache
+    ahead of Spotify; misses always fall through to Spotify (APP-23 lever 3)."""
+    global _UNIVERSE_RESOLVE_INDEX
+    if str(os.environ.get("VIBE_DISCOVERY_UNIVERSE_CACHE", "1")).strip() == "0":
+        return {}  # kill switch: Spotify-only resolution
+    if _UNIVERSE_RESOLVE_INDEX is None:
+        try:
+            from services.vibe_search import _load_universe_assets
+            import services.vibe_search as _vs
+            _load_universe_assets()
+            idx: Dict[Tuple[str, str], Dict[str, Any]] = {}
+            for a in (_vs._UNIVERSE_CATALOG or []):
+                ar = _punct_free(_strip_noise(_clean_name(_safe_str(a.get("album_artist_name", "")))))
+                al = _punct_free(_strip_noise(_clean_name(_safe_str(a.get("album_name", "")))))
+                if ar and al:
+                    idx[(ar, al)] = a
+            _UNIVERSE_RESOLVE_INDEX = idx
+            logger.info("Universe resolve cache ready: %d albums", len(idx))
+        except Exception as e:
+            logger.warning("Universe resolve cache unavailable, Spotify-only resolution: %s", e)
+            _UNIVERSE_RESOLVE_INDEX = {}
+    return _UNIVERSE_RESOLVE_INDEX
+
+
+def _universe_cache_hit(s: Dict[str, Any], want_artist: str, want_album: str) -> Optional[Dict[str, Any]]:
+    """Returns a Spotify-shaped hit dict from the universe cache, or None to fall
+    through to Spotify. Exact (artist, album) match first, then fuzzy album title
+    under the same threshold and year tolerance the Spotify resolver applies."""
+    idx = _universe_resolve_index()
+    if not idx:
+        return None
+    rec = idx.get((want_artist, want_album))
+    if rec is None:
+        year = s.get("year")
+        for (ar, al), a in idx.items():
+            if ar != want_artist:
+                continue
+            if difflib.SequenceMatcher(None, want_album, al).ratio() < _match_threshold():
+                continue
+            y = _parse_year(a.get("release_year"))
+            if year and y and abs(year - y) > YEAR_TOLERANCE:
+                continue
+            rec = a
+            break
+    if rec is None:
+        return None
+    album_id = _safe_str(rec.get("album_id"))
+    if not album_id or not _safe_str(rec.get("album_image_url")):
+        return None  # stale/incomplete record -> let Spotify resolve it
+    artist = _safe_str(rec.get("album_artist_name", ""))
+    year_val = _parse_year(rec.get("release_year"))
+    return {
+        "id": album_id,
+        "name": _safe_str(rec.get("album_name", "")),
+        "artists": [{"name": artist}],
+        "release_date": str(year_val) if year_val else "",
+        "images": [{"url": _safe_str(rec.get("album_image_url", ""))}] if rec.get("album_image_url") else [],
+        "label": _safe_str(rec.get("album_label", rec.get("label", ""))),
+        "total_tracks": _safe_int(rec.get("album_tracks_total", rec.get("total_tracks")), 0),
+        "genres": rec.get("album_genres") or [],
+    }
+
+
+def _resolved_entry(hit: Dict[str, Any], sim: float, resolved_via: str,
+                    s: Dict[str, Any]) -> Dict[str, Any]:
+    album_id = _safe_str(hit.get("id"))
+    images = hit.get("images") or []
+    artist_name = _safe_str((hit.get("artists") or [{}])[0].get("name"))
+    return {
+        "resolved_via": resolved_via,
+        "album_id": album_id,
+        "album_name": _safe_str(hit.get("name")),
+        "album_artist_name": artist_name,
+        "artist_name": artist_name,
+        "release_year": _parse_year(hit.get("release_date")),
+        "album_image_url": images[0].get("url", "") if images else "",
+        "album_url": f"https://open.spotify.com/album/{album_id}",
+        "album_label": _safe_str(hit.get("label")),
+        "album_tracks_total": _safe_int(hit.get("total_tracks"), 0),
+        "album_genres": [g for g in (_safe_str(x) for x in (hit.get("genres") or [])) if g][:4],
+        "llm_reason": s["reason"],
+        "suggested": f"{s['artist']} - {s['album']}",
+        "match_similarity": round(sim, 3),
+        "is_discovery": True,
+    }
+
+
 def resolve_suggestions(suggestions: List[Dict[str, Any]], sp,
                         owned_pairs: set, owned_keys: set) -> List[Dict[str, Any]]:
-    if not sp:
-        return []
     resolved = []
     seen_ids = set()
     for s in suggestions:
+        want_artist = _punct_free(_strip_noise(_clean_name(s["artist"])))
+        want_album = _punct_free(_strip_noise(_clean_name(s["album"])))
+
+        # APP-23 lever 3: universe resolve cache first (free, instant); Spotify for misses
+        uni_hit = None
+        try:
+            uni_hit = _universe_cache_hit(s, want_artist, want_album)
+        except Exception as e:
+            logger.warning("Universe cache lookup failed for %s: %s", s.get("album"), e)
+        if uni_hit is not None:
+            album_id = _safe_str(uni_hit.get("id"))
+            if album_id and album_id not in seen_ids \
+                    and (_clean_name(uni_hit.get("artists", [{}])[0].get("name") if uni_hit.get("artists") else ""),
+                         _clean_name(uni_hit.get("name"))) not in owned_pairs \
+                    and album_id not in owned_keys:
+                seen_ids.add(album_id)
+                resolved.append(_resolved_entry(uni_hit, 1.0, "universe-cache", s))
+                if len(resolved) >= _max_resolved():
+                    break
+                continue
+
+        if not sp:
+            continue
         try:
             hits, resolved_via = _candidate_hits(s, sp)
         except Exception:
@@ -318,8 +429,6 @@ def resolve_suggestions(suggestions: List[Dict[str, Any]], sp,
         if not hits:
             continue
 
-        want_artist = _punct_free(_strip_noise(_clean_name(s["artist"])))
-        want_album = _punct_free(_strip_noise(_clean_name(s["album"])))
         best = None
         for hit in hits:
             hit_artists = {_punct_free(_strip_noise(_clean_name(ar.get("name")))) for ar in hit.get("artists") or []}
@@ -348,26 +457,7 @@ def resolve_suggestions(suggestions: List[Dict[str, Any]], sp,
             continue
 
         seen_ids.add(album_id)
-        images = hit.get("images") or []
-        artist_name = _safe_str((hit.get("artists") or [{}])[0].get("name"))
-        total_tracks = _safe_int(hit.get("total_tracks"), 0)
-        resolved.append({
-            "resolved_via": resolved_via,
-            "album_id": album_id,
-            "album_name": _safe_str(hit.get("name")),
-            "album_artist_name": artist_name,
-            "artist_name": artist_name,
-            "release_year": hit_year,
-            "album_image_url": images[0].get("url", "") if images else "",
-            "album_url": f"https://open.spotify.com/album/{album_id}",
-            "album_label": _safe_str(hit.get("label")),
-            "album_tracks_total": total_tracks,
-            "album_genres": [g for g in (_safe_str(x) for x in (hit.get("genres") or [])) if g][:4],
-            "llm_reason": s["reason"],
-            "suggested": f"{s['artist']} - {s['album']}",
-            "match_similarity": round(sim, 3),
-            "is_discovery": True,
-        })
+        resolved.append(_resolved_entry(hit, sim, resolved_via, s))
         if len(resolved) >= _max_resolved():
             break
     return resolved
@@ -436,6 +526,32 @@ def _compute_discovery_payload(user_id: str, query: str, resolved_provider: str,
         sp = build_spotify_client()
         resolved = resolve_suggestions(suggestions, sp, owned_pairs, owned_keys)
 
+        # APP-23 lever 3b: graceful grounding decay — one broadened recall retry, then
+        # return whatever grounded (partial beats empty); the hard floor only marks
+        # low_yield for the UI banner instead of wiping results.
+        if len(resolved) < MIN_RESULTS and suggestions:
+            broadened = user_prompt + (
+                "\nIMPORTANT: too few suggestions could be verified. Retry with "
+                f"{_max_suggestions()} DIFFERENT, canonical, widely-available albums that best fit "
+                "the vibe (well-known recordings resolve more reliably than obscurities)."
+            )
+            try:
+                retry_raw = _call_llm_recall(resolved_provider, _DISCOVERY_SYSTEM_PROMPT, broadened)
+                retry_suggestions = [s for s in validate_suggestions(retry_raw)
+                                     if (s["artist"], s["album"]) not in {(x["artist"], x["album"]) for x in suggestions}]
+                resolved.extend(resolve_suggestions(retry_suggestions, sp, owned_pairs, owned_keys))
+                # dedupe by album_id, keep first occurrence order
+                seen, deduped = set(), []
+                for r in resolved:
+                    if r["album_id"] in seen:
+                        continue
+                    seen.add(r["album_id"])
+                    deduped.append(r)
+                resolved = deduped
+                suggestions = suggestions + retry_suggestions
+            except Exception as e:
+                logger.warning("Broadened recall retry failed (keeping partial results): %s", e)
+
         if rerank and resolved:
             resolved = _rerank_resolved(query, resolved, resolved_provider)
 
@@ -449,7 +565,7 @@ def _compute_discovery_payload(user_id: str, query: str, resolved_provider: str,
             "suggested_count": len(suggestions),
             "resolved_count": len(resolved),
             "yield": round(len(resolved) / len(suggestions), 2) if suggestions else 0.0,
-            "results": [] if low_yield else resolved[:limit],
+            "results": resolved[:limit],
             "low_yield": low_yield,
             "fallback": False,
             "cached": False,

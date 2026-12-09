@@ -49,6 +49,15 @@ MOCK_CATALOG_ALBUMS = [
 
 class TestVibeDiscovery(unittest.TestCase):
 
+    def setUp(self):
+        # hermetic: real Datastore state and the universe resolve cache must not leak in
+        self._uni = vibe_discovery._UNIVERSE_RESOLVE_INDEX
+        vibe_discovery._UNIVERSE_RESOLVE_INDEX = {}
+        self.addCleanup(setattr, vibe_discovery, "_UNIVERSE_RESOLVE_INDEX", self._uni)
+        self._j = patch("services.vibe_discovery.get_vibe_discovery_job", return_value=None)
+        self._j.start()
+        self.addCleanup(self._j.stop)
+
     def test_build_taste_fingerprint(self):
         fp = build_taste_fingerprint(MOCK_CATALOG_ALBUMS)
         self.assertIn("miles davis", fp["top_artists"])
@@ -157,7 +166,68 @@ def _sp_client(hits):
     return sp
 
 
+class TestUniverseResolveCache(unittest.TestCase):
+    """APP-23 lever 3: universe resolve cache ahead of Spotify; misses fall through."""
+
+    def setUp(self):
+        self._uni_backup = vibe_discovery._UNIVERSE_RESOLVE_INDEX
+        vibe_discovery._UNIVERSE_RESOLVE_INDEX = {
+            ("harold budd", "the pavilion of dreams"): {
+                "album_id": "uni_123", "album_name": "The Pavilion of Dreams",
+                "album_artist_name": "Harold Budd", "album_image_url": "http://img",
+                "release_year": 1978, "label": "Obscure",
+            }}
+
+    def tearDown(self):
+        vibe_discovery._UNIVERSE_RESOLVE_INDEX = self._uni_backup
+
+    def _suggestion(self):
+        return [{"artist": "Harold Budd", "album": "The Pavilion of Dreams",
+                 "year": 1978, "reason": "r"}]
+
+    def test_cache_hit_resolves_without_spotify(self):
+        resolved = vibe_discovery.resolve_suggestions(self._suggestion(), None, set(), set())
+        self.assertEqual(len(resolved), 1)
+        self.assertEqual(resolved[0]["resolved_via"], "universe-cache")
+        self.assertEqual(resolved[0]["album_id"], "uni_123")
+        self.assertEqual(resolved[0]["album_image_url"], "http://img")
+        self.assertEqual(resolved[0]["release_year"], 1978)
+
+    def test_cache_miss_falls_through_to_spotify(self):
+        sp_hit = dict(MOCK_SP_HIT, id="spot_boc", name="Music Has the Right to Children",
+                      artists=[{"name": "Boards of Canada"}], release_date="1998")
+        resolved = vibe_discovery.resolve_suggestions(
+            [{"artist": "Boards of Canada", "album": "Music Has the Right to Children",
+              "year": 1998, "reason": "r"}],
+            _sp_client([sp_hit]), set(), set())
+        self.assertEqual(len(resolved), 1)
+        self.assertNotEqual(resolved[0]["resolved_via"], "universe-cache")
+
+    def test_cache_record_missing_image_falls_through(self):
+        vibe_discovery._UNIVERSE_RESOLVE_INDEX = {
+            ("harold budd", "the pavilion of dreams"): {
+                "album_id": "uni_123", "album_name": "The Pavilion of Dreams",
+                "album_artist_name": "Harold Budd", "album_image_url": "", "release_year": 1978}}
+        resolved = vibe_discovery.resolve_suggestions(
+            self._suggestion(), _sp_client([MOCK_SP_HIT]), set(), set())
+        self.assertEqual(resolved[0]["album_id"], "spot_abc")
+
+    def test_kill_switch_disables_cache(self):
+        with patch.dict(os.environ, {"VIBE_DISCOVERY_UNIVERSE_CACHE": "0"}):
+            resolved = vibe_discovery.resolve_suggestions(self._suggestion(), None, set(), set())
+        self.assertEqual(resolved, [])
+
+
 class TestResolver(unittest.TestCase):
+
+    def setUp(self):
+        # These tests assert Spotify-resolver behaviour; neutralize the APP-22
+        # universe resolve cache (module-level global, otherwise shared across tests).
+        self._uni_backup = vibe_discovery._UNIVERSE_RESOLVE_INDEX
+        vibe_discovery._UNIVERSE_RESOLVE_INDEX = {}
+
+    def tearDown(self):
+        vibe_discovery._UNIVERSE_RESOLVE_INDEX = self._uni_backup
 
     def test_accepts_fuzzy_match_with_the_prefix(self):
         hit = dict(MOCK_SP_HIT, name="Pavilion of Dreams")
@@ -355,6 +425,13 @@ class TestFallbackChain(unittest.TestCase):
         self._p = patch("services.vibe_discovery.get_vibe_search_from_datastore", return_value=None)
         self._p.start()
         self.addCleanup(self._p.stop)
+        # hermetic: no stale pre-warm job records from real Datastore, no universe cache
+        self._j = patch("services.vibe_discovery.get_vibe_discovery_job", return_value=None)
+        self._j.start()
+        self.addCleanup(self._j.stop)
+        self._uni = vibe_discovery._UNIVERSE_RESOLVE_INDEX
+        vibe_discovery._UNIVERSE_RESOLVE_INDEX = {}
+        self.addCleanup(setattr, vibe_discovery, "_UNIVERSE_RESOLVE_INDEX", self._uni)
 
     def test_recall_failure_returns_crate_fallback_banner(self):
         with patch("services.vibe_discovery.fetch_user_album_data", return_value={"albums": []}), \
@@ -376,7 +453,8 @@ class TestFallbackChain(unittest.TestCase):
             payload = vibe_discovery_search("u1", "ambient jazz", provider="mistral")
         self.assertTrue(payload["low_yield"])
         self.assertEqual(payload["resolved_count"], 1)
-        self.assertEqual(payload["results"], [])
+        # APP-23 lever 3b: partial results are returned even under the floor
+        self.assertEqual(len(payload["results"]), 1)
 
     def test_rerank_failure_keeps_recall_order(self):
         resolved = [{"album_id": "a", "album_name": "A", "artist_name": "X", "release_year": 1978, "llm_reason": "first"},
