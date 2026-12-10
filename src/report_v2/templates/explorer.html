@@ -771,6 +771,8 @@
 
                 if (currentHoverKey !== key) return;
 
+                if (ttActive()) return; // record is spinning: no snippet interference
+
                 if (data && data.preview_url) {
                     activeAudio.src = data.preview_url;
                     activeAudio.play().then(() => {
@@ -899,13 +901,14 @@
                 return;
             }
 
-            grid.innerHTML = toShow.map(a => `
+            grid.innerHTML = toShow.map((a, index) => `
                 <div class="group relative flex flex-col cursor-pointer"
                      onmouseenter="onCardHover('${a.album_artist_name.replace(/'/g, "\\'")}', '${a.album_name.replace(/'/g, "\\'")}', '${a.album_url}', this)"
                      onmouseleave="onCardLeave(this)">
                     <div class="aspect-square w-full rounded-2xl overflow-hidden bg-gray-900 border-2 border-dashed border-amber-500/40 group-hover:border-amber-400/70 shadow-[0_10px_25px_-5px_rgba(245,158,11,0.15)] transition duration-300 group-hover:scale-[1.03] relative flex items-center justify-center">
                         ${a.album_image_url && a.album_image_url.startsWith('http') ? `
                             <img src="${a.album_image_url}" alt="${a.album_name}" class="w-full h-full object-cover opacity-90 group-hover:opacity-100 transition">
+                            ${getSpinBadge('unowned', index)}
                         ` : `
                             <div class="w-full h-full flex flex-col items-center justify-center bg-gradient-to-br from-amber-950/40 via-gray-900 to-gray-950 p-4 text-center">
                                 <div class="w-14 h-14 mb-2 text-amber-400 opacity-90">
@@ -1106,6 +1109,7 @@
                      onclick='openGatefold(filteredAlbums[${index}])'>
                     <div class="aspect-square w-full rounded-2xl overflow-hidden bg-gray-900 border border-gray-800/80 sleeve-shadow transition duration-300 group-hover:scale-[1.03] group-hover:border-gray-700 relative">
                         <img src="${a.album_image_url}" alt="${a.album_name}" class="w-full h-full object-cover">
+                        ${getSpinBadge('crate', index)}
                         ${a.has_gatefold ? `
                             <div class="absolute top-2 left-2 opacity-0 group-hover:opacity-100 transition-opacity duration-200 bg-black/75 backdrop-blur-md rounded-lg p-1.5 border border-white/10 shadow" title="12\" Gatefold Liner Notes Available">
                                 {{ gatefold_icon | safe }}
@@ -1984,6 +1988,7 @@
 
                         <div class="aspect-square w-full rounded-2xl overflow-hidden bg-gray-900 border border-gray-800/80 mb-4 sleeve-shadow relative">
                             <img src="${a.album_image_url}" alt="${a.album_name}" class="w-full h-full object-cover group-hover:scale-105 transition duration-300">
+                            ${getSpinBadge('spotlight', i)}
                             ${getAlbumPlayBadge(a)}
                             ${getPlatformBadge(a)}
                             <div class="audio-pulse hidden absolute bottom-2 right-2 bg-black/80 backdrop-blur-md rounded-full px-2 py-1 flex items-end gap-0.5 h-4 border border-emerald-500/40">
@@ -2044,6 +2049,7 @@
                      onclick='openGatefold(currentCandidateAlbums[${index}])'>
                     <div class="aspect-square w-full rounded-2xl overflow-hidden bg-gray-900 border border-gray-800/80 sleeve-shadow transition duration-300 group-hover:scale-[1.03] group-hover:border-gray-700 relative">
                         <img src="${a.album_image_url}" alt="${a.album_name}" class="w-full h-full object-cover">
+                        ${getSpinBadge('vibe', index)}
                         ${a.has_gatefold ? `
                             <div class="absolute top-2 left-2 opacity-0 group-hover:opacity-100 transition-opacity duration-200 bg-black/75 backdrop-blur-md rounded-lg p-1.5 border border-white/10 shadow" title="12\" Gatefold Liner Notes Available">
                                 {{ gatefold_icon | safe }}
@@ -2797,6 +2803,7 @@
                 body: JSON.stringify({ album_id: albumId, device_id: TT.deviceId })
             });
             if (!res.ok) return false;
+            stopPreview(); // turntable wins: kill any 30s snippet before it starts
             // Optimistic fill; player_state_changed confirms shortly after
             const bar = document.getElementById('turntableBar');
             bar.classList.remove('-translate-y-40', 'opacity-0', 'pointer-events-none');
@@ -2828,6 +2835,7 @@
         }
 
         function playPreviewFromCache(data, album) {
+            if (ttActive()) return;
             if (data && data.preview_url) {
                 activeAudio.src = data.preview_url;
                 activeAudio.play();
@@ -2847,7 +2855,28 @@
         function ttTogglePlay() { if (TT.player) TT.player.togglePlay(); }
         function ttNext() { if (TT.player) TT.player.nextTrack(); }
         function ttPrevious() { if (TT.player) TT.player.previousTrack(); }
+        function ttActive() { return Boolean(TT.lastState && !TT.lastState.paused); }
+
+        function getSpinBadge(listName, index) {
+            return `<button onclick="event.stopPropagation(); spinFromCard('${listName}', ${index})" title="Spin Record on the Turntable"
+                        class="absolute bottom-2 left-2 opacity-0 group-hover:opacity-100 transition-opacity duration-200 w-8 h-8 rounded-full bg-emerald-500 hover:bg-emerald-400 text-black flex items-center justify-center shadow-lg z-10 font-bold text-xs">▶</button>`;
+        }
+
+        function spinFromCard(listName, index) {
+            let a = null;
+            if (listName === 'crate') a = filteredAlbums[index];
+            else if (listName === 'unowned') a = filteredUnowned[index];
+            else if (listName === 'spotlight') a = currentSpotlightAlbums[index];
+            else if (listName === 'vibe') a = currentCandidateAlbums[index];
+            if (!a || !a.album_id) return;
+            spinAlbum(a.album_id, a.album_name, a.album_artist_name, a.album_image_url).then(ok => {
+                if (!ok) showToastHint();
+            });
+        }
+
         function ttHideBar() {
+            // Closing the bar is a stop, not a hide-behind-your-back
+            if (TT.player && ttActive()) TT.player.pause();
             const bar = document.getElementById('turntableBar');
             bar.classList.add('-translate-y-40', 'opacity-0', 'pointer-events-none');
         }
