@@ -2292,8 +2292,20 @@
             const discContainer = document.getElementById("discoveryContainer");
             const discSubtext = document.getElementById("discoverySubtext");
 
+            const DIG_MESSAGES = [
+                "Flipping the crate\u2026",
+                "Dropping the needle\u2026",
+                "Digging through the stacks\u2026",
+                "Blowing dust off the sleeve\u2026",
+                "Reading the liner notes\u2026",
+                "Skipping to the B-side\u2026",
+                "Cratedust everywhere\u2026",
+                "Lining up the sleeves\u2026",
+            ];
+            const digMsg = () => `${String.fromCodePoint(0x1F50D)} ${DIG_MESSAGES[Math.floor(Math.random() * DIG_MESSAGES.length)]}`;
+
             if (discSpot) discSpot.innerHTML = "";
-            if (discContainer) discContainer.innerHTML = `<div class="col-span-full py-10 text-center text-indigo-400 text-xs animate-pulse">🔍 Hunting beyond your crate for real Spotify albums matching "${query}"...</div>`;
+            if (discContainer) discContainer.innerHTML = `<div class="col-span-full py-10 text-center text-indigo-400 text-xs animate-pulse">${digMsg()}</div>`;
 
             try {
                 let data = null;
@@ -2304,7 +2316,7 @@
                     data = await res.json();
                     if (res.status !== 202 || !data.pending || polls >= 8) break;
                     polls++;
-                    if (discContainer) discContainer.innerHTML = `<div class="col-span-full py-10 text-center text-indigo-400 text-xs animate-pulse">${String.fromCodePoint(0x1F50D)} Hunting beyond your crate\u2026</div>`;
+                    if (discContainer) discContainer.innerHTML = `<div class="col-span-full py-10 text-center text-indigo-400 text-xs animate-pulse">${digMsg()}</div>`;
                     await new Promise(r => setTimeout(r, 1000));
                     if (token !== discoveryRequestToken) return;
                 }
