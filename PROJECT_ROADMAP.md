@@ -160,7 +160,7 @@ Features are indexed with unique alphanumeric category codes. Prioritization and
 | **`APP-05`**    | ✅ ~~Album Sleeve Normalized Play Count Badge ("🔥 X Plays")~~                                          | Core App            | 2–3 hours        | Completed (Revision `00018-c67`)                                                                                                     |
 | **`APP-06`**    | ✅ ~~Crate Digger & SpinPals "Top Pick" Horizon (30D vs. All Time)~~                                    | Core App            | 5–7 hours        | Completed (Revision `00019-9ds`)                                                                                                     |
 | **`APP-07`**    | ✅ ~~Played But Not Owned ("You Should Save These") Library Crate~~                                     | Core App            | 4–6 hours        | Completed (`v2.4.0`: Revision `00032-6f2`)                                                                                           |
-| **`APP-08`**    | Full-Length Virtual Turntable Player (Spotify Web Playback SDK)                                        | Core App            | 8–12 hours       | Medium                                                                                                                               |
+| **`APP-08`**    | Full-Length Virtual Turntable Player (Spotify Web Playback SDK) — Phase 1 slim player                                 | Core App            | 4–6 hours        | Medium                                                                                                                               |
 | **`APP-09`**    | Granular Track-Level Telemetry & Audio Archive                                                         | Core App            | 6–8 hours        | Medium                                                                                                                               |
 | **`APP-10`**    | Local Gig Radar: Top Artists Live in Your City (Bandsintown API)                                       | Core App            | 6–8 hours        | Medium                                                                                                                               |
 | **`APP-11`**    | Collector’s Inscriptions: Personal Album Ratings & Archival Notes                                      | Core App            | 5–7 hours        | Low–Med                                                                                                                              |
@@ -665,13 +665,14 @@ Features are indexed with unique alphanumeric category codes. Prioritization and
 #### `APP-08`: Full-Length Virtual Turntable Web Player (Spotify Web Playback SDK & Spinning Vinyl Disc)
 * **Problem:**  
   While the 30-second needle-drop preview snippets provide quick auditioning, listeners cannot stream full album tracks directly inside SpinSleeve. Listeners who want to spin an entire record must leave the web app to open Spotify, breaking the immersive physical vinyl ritual.
-* **Solution:**  
-  Build an interactive, physical-style Virtual Turntable Player powered by the **Spotify Web Playback SDK**:
-  1. **Vinyl Disc Extraction Animation:** Clicking "Spin Record" triggers a tactile animation where the high-res 12" vinyl disc slides out from the album jacket sleeve and drops onto the turntable platter.
-  2. **Authentic 33⅓ RPM Platter Rotation:** The vinyl platter and center label art rotate at authentic 33⅓ RPM while playing, synchronized with the tonearm gently resting on the outer groove.
-  3. **Full-Length Streaming (Spotify Premium):** Integrated Spotify Connect device (*"SpinSleeve Hi-Fi Turntable"*). Stream full album tracklists with play/pause, scrub, pitch control, and next/previous track controls.
-  4. **Universal Free Tier Fallback:** If a listener has a Spotify Free account (or Web Playback SDK is unavailable), the player automatically falls back to the existing 30-second needle-drop preview snippets with clear guidance.
-* **Effort & Complexity:** ~8–12 hours (1.5 days) • **Complexity:** **Medium**
+* **Solution (two phases):**
+  **Phase 1 — Slim player (deliver first, ~4–6h):** actually plays full records.
+  1. **SDK device bootstrap:** Load the Web Playback SDK, register a Spotify Connect device ("SpinSleeve Turntable"), token refresh via the existing OAuth flow.
+  2. **Minimal platter player:** docked player panel with spinning label art (CSS rotation, pauses when playback pauses), track title, play/pause, next/prev, seek bar.
+  3. **Spin Record entry point:** "Spin Record" on a sleeve → Premium users get full album playback on the platter; Free/unsupported accounts fall back to the existing 30s needle-drop previews with a one-line hint.
+  **Phase 2 — Full virtual turntable (later, ~4–6h):** tactile layer on top of the Phase 1 device — vinyl-disc extraction animation from the jacket sleeve, tonearm resting on the outer groove, pitch control, richer queue management. No backend changes needed; Phase 1 de-risks SDK auth and Connect device reliability first.
+  **Constraint:** Web Playback SDK is Premium-only; the preview fallback is mandatory, not optional polish.
+* **Effort & Complexity:** ~8–12 hours total (Phase 1: 4–6h, Phase 2: 4–6h) • **Complexity:** **Medium**
 
 ---
 
@@ -984,7 +985,7 @@ Features are indexed with unique alphanumeric category codes. Prioritization and
 | **`APP-05`** | ✅ ~~Album Sleeve Normalized Play Count Badge~~ | Core App | 2–3h | Jinja2, Tailwind CSS, JavaScript | ✅ **Completed** (Revision `00018-c67`): Normalized spins with flame badge, singular/plural formatting, and detailed hover tooltip across Library Explorer, Crate Digger, and SpinPals. |
 | **`APP-06`** | ✅ ~~Crate Digger & SpinPals Dynamic Time Horizon~~ | Core App | 5–7h | BigQuery SQL, Python Flask, JavaScript | ✅ **Completed:** Rolling 30D play count aggregation in BQ view, 2-way horizon toggles in Crate Digger & SpinPals, and 30D library sort. |
 | **`APP-07`** | ✅ ~~Played But Not Owned ("You Should Save These") Crate~~ | Core App | 4–6h | BigQuery SQL, Flask, Spotify API | ✅ **Completed** (`v2.4.0`: Revision `00032-6f2`): Uncovers streamed favourites missing from the vinyl shelf with amber dashed sleeves, multi-track rule, time horizons, and 1-click Spotify Search API library save. |
-| **`APP-08`** | Full-Length Virtual Turntable Web Player | Core App | 8–12h | Spotify Web Playback SDK, CSS Keyframes, Web Audio | **High:** Immersive full-length streaming with vinyl disc sliding from sleeve onto rotating 33⅓ platter. |
+| **`APP-08`** | Virtual Turntable Player (Phase 1 slim) | Core App | 4–6h | Spotify Web Playback SDK, CSS Keyframes | **High:** Full-length in-app streaming — SDK Connect device + docked platter player, preview fallback for Free tier. Phase 2 (extraction animation, tonearm, pitch) follows. |
 | **`APP-09`** | Granular Track-Level Telemetry & Audio Archive | Core App | 6–8h | BigQuery SQL, Spotify Web API, Tailwind CSS, JavaScript | **Medium:** Granular track-level playback history, dynamic genre filtering, 30s needle-drop previews, and relative timestamps. |
 | **`APP-10`** | Local Gig Radar: Top Artists Live in Your City | Core App | 6–8h | Bandsintown API, DICE Deep-Links, BigQuery SQL, Flask, Tailwind CSS | **High:** Connects vinyl listening telemetry to live concerts in the user's city with 1-click DICE checkout. |
 | **`APP-11`** | Collector’s Inscriptions & Ratings | Core App | 5–7h | Cloud Datastore, BigQuery, Jinja2, Tailwind CSS | **High:** Personal 5-star ratings, handwritten liner notes, and dual OLTP/BigQuery storage for taste analysis. |
