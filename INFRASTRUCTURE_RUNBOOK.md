@@ -263,12 +263,10 @@ Serves all live production traffic for `https://spinsleeve.cc` (as well as `/bet
 # Build production multi-tenant container image
 # (builds BOTH spotify-dashboard-v2 and spotify-v2-pipeline with Docker layer caching,
 #  asynchronously; see CLOUD_BUILD_OPTIMIZATION_SPEC.md)
-CLOUDSDK_PYTHON=/Library/Frameworks/Python.framework/Versions/3.10/bin/python3 \
   gcloud builds submit --config=cloudbuild.yaml . --async
 
 # One-time (and whenever src/base or core ML dependencies change): rebuild the
 # shared base image first, then run the command above
-CLOUDSDK_PYTHON=/Library/Frameworks/Python.framework/Versions/3.10/bin/python3 \
   gcloud builds submit --config=cloudbuild.yaml . \
     --substitutions=_BUILD_BASE=true --async
 
@@ -276,7 +274,6 @@ CLOUDSDK_PYTHON=/Library/Frameworks/Python.framework/Versions/3.10/bin/python3 \
 gcloud builds list --filter="status=WORKING" --project=secret-compass-181513
 
 # Deploy to Cloud Run
-CLOUDSDK_PYTHON=/Library/Frameworks/Python.framework/Versions/3.10/bin/python3 \
   gcloud run deploy spotify-dashboard-beta \
     --image=europe-west2-docker.pkg.dev/secret-compass-181513/spotify-repo/spotify-dashboard-v2:latest \
     --region=europe-west2 \
@@ -295,21 +292,19 @@ and set the provider env vars with:
 
 ```bash
 # One-time: create the secrets (or `gcloud secrets versions add <name> --data-file=-` to rotate)
-printf '%s' "$MISTRAL_API_KEY" | CLOUDSDK_PYTHON=/Library/Frameworks/Python.framework/Versions/3.10/bin/python3 \
+printf '%s' "$MISTRAL_API_KEY" | \
   gcloud secrets create mistral-api-key --data-file=- --project=secret-compass-181513
-printf '%s' "$GEMINI_API_KEY" | CLOUDSDK_PYTHON=/Library/Frameworks/Python.framework/Versions/3.10/bin/python3 \
+printf '%s' "$GEMINI_API_KEY" | \
   gcloud secrets create gemini-api-key --data-file=- --project=secret-compass-181513
 
 # One-time: grant the runtime service account secret access
 for s in mistral-api-key gemini-api-key; do
-  CLOUDSDK_PYTHON=/Library/Frameworks/Python.framework/Versions/3.10/bin/python3 \
     gcloud secrets add-iam-policy-binding $s \
       --member=serviceAccount:spotify-data@secret-compass-181513.iam.gserviceaccount.com \
       --role=roles/secretmanager.secretAccessor --project=secret-compass-181513
 done
 
 # Mount on the service (applies to new requests immediately; no redeploy needed)
-CLOUDSDK_PYTHON=/Library/Frameworks/Python.framework/Versions/3.10/bin/python3 \
   gcloud run services update spotify-dashboard-beta \
     --region=europe-west2 \
     --update-secrets=MISTRAL_API_KEY=mistral-api-key:latest,GEMINI_API_KEY=gemini-api-key:latest \
@@ -319,7 +314,6 @@ CLOUDSDK_PYTHON=/Library/Frameworks/Python.framework/Versions/3.10/bin/python3 \
 **Switching the default LLM provider** (e.g. Mistral → Gemini for A/B benchmarking):
 
 ```bash
-CLOUDSDK_PYTHON=/Library/Frameworks/Python.framework/Versions/3.10/bin/python3 \
   gcloud run services update spotify-dashboard-beta \
     --region=europe-west2 \
     --update-env-vars=VIBE_LLM_PROVIDER=gemini
@@ -367,7 +361,6 @@ Loops through all approved friends in Datastore, refreshes their individual toke
 # Build multi-tenant pipeline container (includes both sync.py and enrich.py)
 # (builds BOTH spotify-v2-pipeline and spotify-dashboard-v2 with Docker layer caching,
 #  asynchronously; see CLOUD_BUILD_OPTIMIZATION_SPEC.md)
-CLOUDSDK_PYTHON=/Library/Frameworks/Python.framework/Versions/3.10/bin/python3 \
   gcloud builds submit --config=cloudbuild.yaml . --async
 
 # Deploy a specific image version instead of :latest if rollback is needed
