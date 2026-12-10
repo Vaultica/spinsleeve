@@ -187,4 +187,38 @@ queries:
         any: ["The Strokes", "Television", "Sonic Youth", "Velvet Underground", "Suicide", "LCD Soundsystem", "The Rapture"]
     notes: "band location is main criteria"
 
+  # --- APP-23 hardening panel: the prod failure classes (graded via live emit) ---
+  # These run through the production dig (ab_vibe_pipelines emit --pipelines production);
+  # expectations below guide grading, not the offline eval.
+  - id: uni-23
+    query: "what's the next new folk records I should listen to"
+    notes: "new-release folk; historic failure: empty/degraded"
+  - id: uni-24
+    query: "recent acoustic singer-songwriter albums from the last few years"
+    notes: "new-release class, different lexicon"
+  - id: uni-25
+    query: "anything good on Sub Pop"
+    notes: "record label class; expect Sub Pop artists in crate or beyond"
+  - id: uni-26
+    query: "classic Blue Note era hard bop sessions"
+    notes: "label + era combined"
+  - id: uni-27
+    query: "early 70s funk deep cuts"
+    notes: "era class"
+  - id: uni-28
+    query: "late 90s trip hop"
+    notes: "era class"
+  - id: uni-29
+    query: "albums I've been playing a lot lately"
+    notes: "heavy rotation class"
+  - id: uni-30
+    query: "more like what's in heavy rotation right now"
+    notes: "heavy rotation class, conversational phrasing"
+  - id: uni-31
+    query: "celtic black metal from Reykjavík"
+    notes: "never-empty tripwire: truly weird request should return few results flagged low_yield, not empty"
+  - id: uni-32
+    query: "60s bossa nova originals"
+    notes: "era class, non-English genre"
+
 known_failures: [uni-16]
