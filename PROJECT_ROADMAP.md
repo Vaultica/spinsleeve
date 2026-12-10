@@ -172,7 +172,7 @@ Features are indexed with unique alphanumeric category codes. Prioritization and
 | **`APP-17`**    | ✅ ~~Unified Crate Workspace: Combined Saved Library, Unowned Crate & Crate Digger Mode~~               | Core App            | 6–8 hours        | Completed (`v2.8.3`): Consolidated Saved Vinyl & Streamed/Unowned crates, dynamic macro-genre filtering, unified 2-row control deck. |
 | **`APP-18`**    | ✅ ~~Zero-Shot Semantic Text Classification & Adaptive Taxonomy~~                                      | Core App            | 6–8 hours        | Completed (`v2.8.7`: `sentence-transformers/all-MiniLM-L6-v2` semantic classification in `classifier.py`, profiling reports).      |
 | **`APP-19`**    | ✅ ~~Natural Language "Vibe Digger" & Semantic Crate Discovery~~                                        | Core App            | 6–8 hours        | ✅ **Completed** (`v2.9.0`): Model 2 Multi-Intent Hybrid Ranker, in-memory flat vector matrix, gatefold record label imprints, unified crate navigation. Boot warm-up hardening (thread-safe model init, visible diagnostics) in `v2.9.2`. |
-| **`APP-23`**    | Crate Digger Reliability & Latency Spike (Prod Hardening)                                              | Core App            | 3–5 days         | 🎯 **Next spike**: LLM timeout/retry hardening, graceful grounding decay (never empty), universe-as-resolution-cache for faster beyond-crate digs, compiler-intent-driven in-crate ranking. Evidence + referee: parked `feat/app-22-unified-cratedigger-stage-a` (spec §11.2 A/B verdict). |
+| **`APP-23`**    | Crate Digger Reliability & Latency Spike (Prod Hardening) — ✅ shipped (PR #32)                         | Core App            | 3–5 days         | ✅ **Completed**: LLM timeout/retry hardening, graceful grounding decay (never empty), universe-as-resolution-cache, compiler-intent-driven in-crate ranking, golden panel +10, rotating dig messages, `refresh_universe_recent.py`. Follow-up: `APP-24`. |
 | **`POLISH-01`** | ✅ ~~Harmonise "Heavy Rotation" Filter & Simplify Crate Digger~~                                        | Tactical Polish     | 2–3 hours        | Completed (`v2.2.1`)                                                                                                                 |
 | **`POLISH-02`** | ✅ ~~Library Explorer Heavy Rotation Initial Sort (Strict 30D on Load)~~                                | Tactical Polish     | 1 hour           | Completed (`v2.2.2`)                                                                                                                 |
 | **`POLISH-03`** | ✅ ~~Play Count Badge Refinement (Decimal Plays / Newly Added)~~                                        | Tactical Polish     | 1–2 hours        | Completed (`v2.2.2`)                                                                                                                 |
@@ -564,6 +564,23 @@ Features are indexed with unique alphanumeric category codes. Prioritization and
   Levers 1–3 implemented and committed (92 unit tests green; live digs verified). Golden panel extended with 10 failure-class queries (uni-23..32: new-release folk, label, era, heavy rotation, never-empty tripwire) — emit done, grading sheet `scripts/.cache_universe/ab/grading_20261210-073107.csv` (176 rows pending). Beyond-crate UI now rotates 8 music-themed dig messages. Universe freshness refresh added: `scripts/refresh_universe_recent.py` (Spotify-only, ~13 min, checkpointed; note Last.fm API became Pro-gated from 1 Dec 2026). Local latency A/B was inconclusive (LLM recall dominates; universe index load amortised only in prod) — production logs are the referee for lever 3's latency win. Known pre-existing issue: `test_datastore_cache` fails under full `unittest discover` (test pollution, fails identically on master).
 * **Open design decision:** shipping the 7.6 MB universe catalog with the app vs lazy-fetching it (needed for lever 3).
 * **Effort & Complexity:** ~3–5 days • **Complexity:** **Medium**
+
+---
+
+#### `APP-24`: Crate Digger Latency Floor (Dig Speed Pass) [🎯 Next]
+* **Problem:**
+  Post-APP-23 production digs are reliable but slow, with three distinct latency causes layered on top of each other:
+  1. **First dig on a cold instance** (~3–6s): Cloud Run scales to zero, so the boot warmup thread (`app.py:134`) races the first request and the dig blocks on lazy MiniLM load + embeddings/universe asset load + catalog fetch. Subsequent digs are fast.
+  2. **In-crate digs slower than pre-APP-23** (~0.5–5.8s): lever 2 inserted a synchronous LLM compiler-intent call into the in-crate path (`vibe_llm.py`); worst case (2.5s timeout → retry → 2.5s timeout) delays the deterministic ranker that used to be the whole cost.
+  3. **Beyond-crate digs**: serial LLM chain at click time (compiler intent → LLM recall → resolution → rerank), each call with a 2.5s ceiling and retries.
+* **Levers (in order):**
+  1. **Cold start** (~0.5h): Cloud Run `min-instances=1` so boot warmup finishes before any request. Small always-on billing floor. Alternatively pre-bake MiniLM weights in the image (see `DEBT-03`).
+  2. **In-crate trim** (~0.5d): cut the intent call's timeout to ~1.2s and skip retry for it (retry only earns its keep on recall); cache compiled intent per query (user-independent); optionally run intent extraction in parallel with the candidate-pool fetch.
+  3. **Fused LLM call** (long-term, ~2–3d): merge compiler-intent + recall into one structured LLM round trip, removing 1–2 sequential calls from every dig and benefiting both layers. Golden eval referees precision before/after.
+  4. **Aggressive prewarm** ($0 build): widen `maybe_prewarm_discovery` triggers so more digs become cache hits.
+  5. **Progressive UI** (~1d, optional): render in-crate results immediately, append beyond-crate when ready — halves perceived latency without touching the pipeline.
+* **Referee:** Cloud Run request latency logs (p50/p95 per dig layer) before any change; golden eval for the fused-call precision check.
+* **Effort & Complexity:** ~2–4 days (levers 1–3) • **Complexity:** **Medium**
 
 ---
 
@@ -961,6 +978,7 @@ Features are indexed with unique alphanumeric category codes. Prioritization and
 | **`APP-01`** | 12" Gatefold Tracklisting & Side A/B Splits | Core App | 4–6h | Spotify Web API, Jinja2, Tailwind CSS | **Medium:** Completes tactile physical record feel with track-level auditioning. |
 | **`APP-02a`** | ✅ ~~Apple Music Backend Pipeline & JWT Ingestion~~ | Core App | 8–10h | Apple Developer JWT (.p8), BigQuery, Flask REST API | ✅ **Completed** (`v2.8.5`): Automated ES256 JWT minting, Apple Music API library ingestion, canonical deduplication, and provider bridging. |
 | **`APP-02b`** | 🔄 **In Progress** (`v2.8.6` / PR #11) | Core App | 8–12h | MusicKit JS v3, Tailwind CSS, JavaScript | 🔄 **In Progress (`feat/app-02b-musickit-frontend`)**: Route-scoped `/beta` isolation, MusicKit JS v3, mock/sandbox & live collection onboarding UI, sync toasts, 97/97 tests passing. Live Apple Developer Program (£79) pending. |
+| **`APP-24`**    | Crate Digger Latency Floor (Dig Speed Pass)                                                            | Core App            | 2–4 days         | 🎯 **Next spike**: cold-start fix (`min-instances=1`), in-crate intent-call timeout trim + intent caching, fused intent+recall LLM call (long-term), aggressive prewarm, progressive UI. Referee: Cloud Run latency logs + golden eval. |
 | **`APP-03`** | In-App Feedback & Wishlist Collector | Core App | 5–7h | Cloud Datastore (`Feedback`), Flask, Admin UI | **Medium:** Frictionless feedback loop directly from active listeners. |
 | **`APP-04`** | Music Legend Illustrated Avatars | Core App | 4–5h | SVG Vector Graphics, Datastore, Tailwind CSS | **Low:** Aesthetic charm and personal flair for users without profile photos. |
 | **`APP-05`** | ✅ ~~Album Sleeve Normalized Play Count Badge~~ | Core App | 2–3h | Jinja2, Tailwind CSS, JavaScript | ✅ **Completed** (Revision `00018-c67`): Normalized spins with flame badge, singular/plural formatting, and detailed hover tooltip across Library Explorer, Crate Digger, and SpinPals. |
