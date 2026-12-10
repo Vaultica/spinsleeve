@@ -440,31 +440,37 @@
     </div>
 
     <!-- Turntable Player Bar (APP-08 Phase 1) -->
-    <div id="turntableBar" class="fixed bottom-6 left-6 z-40 bg-[#161a22]/95 border border-emerald-500/30 rounded-2xl p-3.5 shadow-2xl backdrop-blur-md flex items-center gap-3.5 max-w-sm transition-all duration-300 -translate-y-40 opacity-0 pointer-events-none">
-        <div class="relative w-12 h-12 shrink-0">
-            <img id="ttLabelArt" src="" class="w-12 h-12 rounded-full object-cover border border-gray-700" alt="">
-            <div id="ttSpindle" class="absolute inset-0 m-auto w-2 h-2 rounded-full bg-black/80 border border-gray-600"></div>
+    <div id="turntableBar" class="fixed bottom-6 left-6 z-40 bg-[#161a22]/95 border border-emerald-500/30 rounded-2xl p-4 shadow-2xl backdrop-blur-md flex flex-col gap-3 max-w-md transition-all duration-300 -translate-y-40 opacity-0 pointer-events-none">
+        <div id="ttTracklistPanel" class="hidden max-h-72 overflow-y-auto bg-black/30 border border-gray-800/80 rounded-xl p-2">
+            <p class="text-xs text-gray-500 italic text-center py-3">Loading tracklist…</p>
+        </div>
+        <div class="flex items-center gap-4">
+        <div class="relative w-[4.5rem] h-[4.5rem] shrink-0">
+            <img id="ttLabelArt" src="" class="w-[4.5rem] h-[4.5rem] rounded-full object-cover border border-gray-700" alt="">
+            <div id="ttSpindle" class="absolute inset-0 m-auto w-2.5 h-2.5 rounded-full bg-black/80 border border-gray-600"></div>
         </div>
         <div class="flex-1 min-w-0">
-            <p id="ttTrack" class="text-xs font-bold text-white truncate">SpinSleeve Turntable</p>
-            <p id="ttArtist" class="text-[11px] text-gray-400 truncate">--</p>
+            <p id="ttTrack" class="text-sm font-bold text-white truncate">SpinSleeve Turntable</p>
+            <p id="ttArtist" class="text-xs text-gray-400 truncate">--</p>
             <div class="flex items-center gap-2 mt-1.5">
-                <span id="ttElapsed" class="text-[9px] font-mono text-gray-500">0:00</span>
-                <div id="ttSeekTrack" onclick="ttSeek(event)" class="flex-1 h-1.5 rounded-full bg-gray-700/80 cursor-pointer relative overflow-hidden">
+                <span id="ttElapsed" class="text-[10px] font-mono text-gray-500">0:00</span>
+                <div id="ttSeekTrack" onclick="ttSeek(event)" class="flex-1 h-2 rounded-full bg-gray-700/80 cursor-pointer relative overflow-hidden">
                     <div id="ttProgress" class="absolute inset-y-0 left-0 bg-emerald-400 rounded-full" style="width:0%"></div>
                 </div>
-                <span id="ttDuration" class="text-[9px] font-mono text-gray-500">0:00</span>
+                <span id="ttDuration" class="text-[10px] font-mono text-gray-500">0:00</span>
             </div>
         </div>
         <div class="flex items-center gap-1 shrink-0">
-            <button onclick="ttPrevious()" class="text-gray-400 hover:text-white p-1 text-sm">⏮</button>
-            <button id="ttPlayBtn" onclick="ttTogglePlay()" class="w-8 h-8 rounded-full bg-[#1DB954] hover:bg-[#1ed760] text-black flex items-center justify-center text-xs shadow"><span id="ttPlayIcon">▶</span></button>
-            <button onclick="ttNext()" class="text-gray-400 hover:text-white p-1 text-sm">⏭</button>
+            <button onclick="ttPrevious()" class="text-gray-400 hover:text-white p-1 text-base">⏮</button>
+            <button id="ttPlayBtn" onclick="ttTogglePlay()" class="w-11 h-11 rounded-full bg-[#1DB954] hover:bg-[#1ed760] text-black flex items-center justify-center text-sm shadow"><span id="ttPlayIcon">▶</span></button>
+            <button onclick="ttNext()" class="text-gray-400 hover:text-white p-1 text-base">⏭</button>
             <div class="relative">
-                <button onclick="ttDevicesMenu()" title="Play on another device" class="text-gray-400 hover:text-white p-1 text-sm">🔊</button>
+                <button onclick="ttDevicesMenu()" title="Play on another device" class="text-gray-400 hover:text-white p-1 text-base">🔊</button>
                 <div id="ttDeviceMenu" class="absolute bottom-9 right-0 w-56 bg-[#161a22] border border-gray-700 rounded-xl shadow-2xl py-1 hidden z-50 max-h-64 overflow-y-auto"></div>
             </div>
+            <button onclick="ttToggleTracklist()" title="Show tracklist" class="text-gray-400 hover:text-white p-1 text-base">≣</button>
             <button onclick="ttHideBar()" class="text-gray-500 hover:text-white p-1 text-sm font-bold ml-1">&times;</button>
+        </div>
         </div>
     </div>
 
@@ -2746,7 +2752,8 @@
         // ===================== Turntable Player (APP-08 Phase 1) =====================
         const TT = {
             player: null, deviceId: null, ready: false, premium: false,
-            currentUri: '', lastState: null
+            currentUri: '', lastState: null, albumId: '', trackUris: [],
+            activeDeviceId: null, stateTimer: null
         };
         const TT_PREFIX = window.location.pathname.startsWith('/beta') ? '/beta' : '';
 
@@ -2770,6 +2777,7 @@
                     if (!state) return;
                     TT.lastState = state;
                     updateTurntableUI(state);
+                    ttHighlightPlaying(state.track_window.current_track && state.track_window.current_track.uri);
                 });
                 player.connect();
             });
@@ -2802,9 +2810,12 @@
 
         async function spinAlbum(albumId, albumName, artistName, coverUrl) {
             if (!TT.ready || !TT.deviceId) return false;
+            TT.albumId = albumId;
+            TT.trackUris = [];
+            document.getElementById('ttTracklistPanel').classList.add('hidden');
             const res = await fetch(`${TT_PREFIX}/api/turntable/play`, {
                 method: 'POST', headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ album_id: albumId, device_id: TT.deviceId })
+                body: JSON.stringify({ album_id: albumId, device_id: TT.activeDeviceId || TT.deviceId })
             });
             if (!res.ok) return false;
             stopPreview(); // turntable wins: kill any 30s snippet before it starts
@@ -2815,6 +2826,76 @@
             document.getElementById('ttArtist').innerText = artistName || '';
             if (coverUrl) document.getElementById('ttLabelArt').src = coverUrl;
             return true;
+        }
+
+        async function ttToggleTracklist() {
+            const panel = document.getElementById('ttTracklistPanel');
+            if (!panel.classList.contains('hidden')) { panel.classList.add('hidden'); return; }
+            panel.classList.remove('hidden');
+            if (!TT.albumId) { panel.innerHTML = '<p class="text-xs text-gray-500 italic text-center py-3">No album spinning.</p>'; return; }
+            panel.innerHTML = '<p class="text-xs text-gray-500 italic text-center py-3">Loading tracklist…</p>';
+            try {
+                const res = await fetch(`${TT_PREFIX}/api/album/${TT.albumId}/tracks`);
+                const data = await res.json();
+                if (data.status !== 'success' || !data.sides) throw new Error('no tracklist');
+                ttRenderTracklist(data.sides);
+            } catch (e) {
+                panel.innerHTML = '<p class="text-xs text-gray-500 italic text-center py-3">Tracklisting unavailable.</p>';
+            }
+        }
+
+        function ttRenderTracklist(sides) {
+            const panel = document.getElementById('ttTracklistPanel');
+            panel.innerHTML = '';
+            TT.trackUris = [];
+            for (const tracks of Object.values(sides)) {
+                tracks.forEach(t => {
+                    const idx = TT.trackUris.length;
+                    TT.trackUris.push(t.uri);
+                    const row = document.createElement('div');
+                    row.className = 'tt-tl-row group flex items-center justify-between p-1.5 rounded-lg hover:bg-emerald-500/10 cursor-pointer transition';
+                    row.onclick = () => ttPlayTrack(idx, t.name);
+                    const left = document.createElement('div');
+                    left.className = 'flex items-center gap-2.5 min-w-0 pr-2';
+                    const num = document.createElement('span');
+                    num.className = 'text-[10px] font-mono text-gray-500 w-4 text-right';
+                    num.textContent = t.track_number;
+                    const name = document.createElement('span');
+                    name.className = 'text-xs font-medium text-gray-200 group-hover:text-emerald-400 truncate';
+                    name.textContent = t.name;
+                    left.append(num, name);
+                    const dur = document.createElement('span');
+                    dur.className = 'text-[10px] font-mono text-gray-500 shrink-0';
+                    dur.textContent = t.duration_str || '';
+                    row.append(left, dur);
+                    panel.appendChild(row);
+                });
+            }
+            ttHighlightPlaying(TT.lastState && TT.lastState.track_window.current_track && TT.lastState.track_window.current_track.uri);
+        }
+
+        async function ttPlayTrack(idx, name) {
+            const uri = TT.trackUris[idx];
+            if (!uri || !TT.albumId || !TT.deviceId) return;
+            const res = await fetch(`${TT_PREFIX}/api/turntable/play`, {
+                method: 'POST', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ album_id: TT.albumId, device_id: TT.activeDeviceId || TT.deviceId, track_uri: uri })
+            });
+            if (!res.ok) return;
+            // Optimistic; state confirmation comes from the SDK (this tab) or ttPollState (remote device)
+            document.getElementById('ttTrack').innerText = name;
+            ttHighlightPlaying(uri);
+            setTimeout(ttPollState, 1500);
+        }
+
+        function ttHighlightPlaying(uri) {
+            if (!uri) return;
+            document.querySelectorAll('.tt-tl-row').forEach(row => row.classList.remove('bg-emerald-500/15', 'text-emerald-400'));
+            const idx = TT.trackUris.indexOf(uri);
+            if (idx >= 0) {
+                const row = document.querySelectorAll('.tt-tl-row')[idx];
+                if (row) row.classList.add('bg-emerald-500/15');
+            }
         }
 
         function spinCurrentModalAlbum() {
@@ -2856,9 +2937,25 @@
             setTimeout(hidePreviewToast, 4000);
         }
 
-        function ttTogglePlay() { if (TT.player) TT.player.togglePlay(); }
-        function ttNext() { if (TT.player) TT.player.nextTrack(); }
-        function ttPrevious() { if (TT.player) TT.player.previousTrack(); }
+        function ttRemoteTransport(action) {
+            // Remote Connect device: the Web Playback SDK only controls its own device
+            return fetch(`${TT_PREFIX}/api/turntable/transport`, {
+                method: 'POST', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ action, device_id: TT.activeDeviceId })
+            }).then(() => setTimeout(ttPollState, 800));
+        }
+        function ttTogglePlay() {
+            if (TT.activeDeviceId) return ttRemoteTransport('toggle');
+            if (TT.player) TT.player.togglePlay();
+        }
+        function ttNext() {
+            if (TT.activeDeviceId) return ttRemoteTransport('next');
+            if (TT.player) TT.player.nextTrack();
+        }
+        function ttPrevious() {
+            if (TT.activeDeviceId) return ttRemoteTransport('previous');
+            if (TT.player) TT.player.previousTrack();
+        }
         function ttActive() { return Boolean(TT.lastState && !TT.lastState.paused); }
 
         function getSpinBadge(listName, index) {
@@ -2914,21 +3011,57 @@
                 method: 'POST', headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ device_id: deviceId })
             });
-            // Playback moved off the browser device; the Web Playback SDK stops reporting state
-            document.getElementById('ttTrack').innerText = 'Playing on another device';
-            TT.lastState = null;
+            // Playback moved off the browser device; the Web Playback SDK stops reporting state,
+            // so poll /turntable/state until this tab is the active device again
+            TT.activeDeviceId = deviceId === TT.deviceId ? null : deviceId;
+            if (TT.activeDeviceId) {
+                ttPollState();
+                if (!TT.stateTimer) TT.stateTimer = setInterval(ttPollState, 5000);
+            } else {
+                clearInterval(TT.stateTimer); TT.stateTimer = null;
+            }
+        }
+
+        async function ttPollState() {
+            if (!TT.activeDeviceId) return;
+            try {
+                const res = await fetch(`${TT_PREFIX}/api/turntable/state`);
+                const s = await res.json();
+                if (!s || !s.name) return;
+                TT.remoteDurationMs = s.duration_ms;
+                document.getElementById('ttTrack').innerText = s.name;
+                document.getElementById('ttArtist').innerText = s.artist;
+                if (s.art) document.getElementById('ttLabelArt').src = s.art;
+                document.getElementById('ttProgress').style.width = `${s.duration_ms ? (s.position_ms / s.duration_ms) * 100 : 0}%`;
+                document.getElementById('ttElapsed').innerText = fmtSecs(s.position_ms);
+                document.getElementById('ttDuration').innerText = fmtSecs(s.duration_ms);
+                document.getElementById('ttPlayIcon').innerText = s.playing ? '❚❚' : '▶';
+                document.getElementById('ttLabelArt').style.animation = s.playing ? 'ttspin 1.8s linear infinite' : 'none';
+                ttHighlightPlaying(s.uri);
+            } catch {}
         }
 
         function ttHideBar() {
-            // Closing the bar is a stop, not a hide-behind-your-back
-            if (TT.player && ttActive()) TT.player.pause();
+            // Closing the bar is a stop, not a hide-behind-your-back — but only for this tab's
+            // device; remote playback (WiiM etc.) keeps going, Spotify-style
+            if (TT.player && !TT.activeDeviceId) TT.player.pause();
+            clearInterval(TT.stateTimer); TT.stateTimer = null;
             const bar = document.getElementById('turntableBar');
             bar.classList.add('-translate-y-40', 'opacity-0', 'pointer-events-none');
         }
         function ttSeek(event) {
-            if (!TT.player || !TT.lastState || !TT.lastState.duration) return;
             const rect = event.currentTarget.getBoundingClientRect();
             const ratio = Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width));
+            if (TT.activeDeviceId) {
+                const pos = TT.remoteDurationMs ? Math.floor(ratio * TT.remoteDurationMs) : 0;
+                if (!pos) return;
+                fetch(`${TT_PREFIX}/api/turntable/transport`, {
+                    method: 'POST', headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ action: 'seek', device_id: TT.activeDeviceId, position_ms: pos })
+                }).then(() => setTimeout(ttPollState, 800));
+                return;
+            }
+            if (!TT.player || !TT.lastState || !TT.lastState.duration) return;
             TT.player.seek(Math.floor(ratio * TT.lastState.duration));
         }
 

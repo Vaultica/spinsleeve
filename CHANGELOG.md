@@ -16,11 +16,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   - **Connect Device Picker (`feat/app-08-device-picker`, PR #34):**
     - `GET/POST /api/turntable/devices` (spotipy `devices()` / `transfer_playback(force_play=True)`) with speaker-icon dropdown in the platter bar; active device highlighted, click-outside closes.
     - Id-as-name devices (e.g. WiiM reporting its id) render as "Unknown AVR"; the current browser tab's device is tagged "(this tab)".
+    - Platter bar scaled ×1.5 (larger label art, text and transport controls).
+    - Expandable tracklist: `≣` toggle fetches the spinning album's Side A/B listing (existing `/api/album/<id>/tracks`) into a scrollable panel; clicking a track plays it via a new `track_uri` offset on `POST /api/turntable/play`, with now-playing highlight.
+    - Remote-device control: `GET /api/turntable/state` (5s poll) keeps track, progress bar and spin animation live when playback is on another Connect device; `POST /api/turntable/transport` routes play/pause/next/previous/seek through the Spotify API for remote devices.
+    - Closing the bar pauses this tab's device only; remote playback continues and the state poll stops.
 * **Why:**
   - Removes the "leave the app to play a full record" break; Phase 1 de-risks SDK auth and Connect reliability ahead of the Phase 2 tactile turntable.
 * **Known limitations:**
   - Sonos devices are never exposed by the public `GET /me/player/devices` API (private Connect integration) — Sonos hand-off requires the Spotify app.
-  - Transport controls go dormant once playback is transferred off the browser device (Web Playback SDK controls only its own device).
 * **Deployment:** pending — branches built and user-tested locally; requires user re-login for new OAuth scopes and Spotify Premium.
 
 ---
