@@ -98,6 +98,21 @@ def _llm_timeout() -> float:
     return max(1.0, min(10.0, timeout))
 
 
+def post_with_retry(url: str, attempts: int = 2, **kwargs) -> "requests.Response":
+    """POST with one bounded retry for transient network failures (APP-23 lever 1).
+    A 2.5s read timeout against a loaded provider is often transient; a single
+    retry converts most of those into successes without material latency cost."""
+    last_exc: Exception = RuntimeError("unreachable")
+    for attempt in range(max(1, attempts)):
+        try:
+            return requests.post(url, **kwargs)
+        except (requests.Timeout, requests.ConnectionError) as e:
+            last_exc = e
+            if attempt < attempts - 1:
+                time.sleep(0.4 * (attempt + 1))
+    raise last_exc
+
+
 def resolve_provider_mode(provider: Optional[str], mode: Optional[str]) -> Tuple[Optional[str], str]:
     """Normalizes provider/mode request params; returns (None, 'heuristic') when the LLM is off."""
     p = (str(provider) if provider is not None else "").strip().lower() or "auto"
@@ -221,7 +236,7 @@ def _call_mistral(kind: str, system_prompt: str, user_prompt: str) -> Dict[str, 
         DEFAULT_MISTRAL_RERANKER_MODEL if kind == "rerank" else DEFAULT_MISTRAL_COMPILER_MODEL,
     )
     try:
-        res = requests.post(
+        res = post_with_retry(
             MISTRAL_API_URL,
             headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
             json={
@@ -259,7 +274,7 @@ def _call_gemini(kind: str, system_prompt: str, user_prompt: str) -> Dict[str, A
         raise VibeLLMError("GEMINI_API_KEY not configured")
     model = os.environ.get("GEMINI_MODEL", DEFAULT_GEMINI_MODEL)
     try:
-        res = requests.post(
+        res = post_with_retry(
             GEMINI_API_URL.format(model=model),
             headers={"x-goog-api-key": api_key, "Content-Type": "application/json"},
             json={
@@ -418,20 +433,56 @@ def _heuristic_payload(user_id: str, query: str, scope: str, horizon: str, top_k
     }
 
 
+def _keep_beyond(ordered: List[Dict[str, Any]], top_k: int, beyond_cap: int = 12) -> List[Dict[str, Any]]:
+    """APP-22: crate results fill top_k; beyond-crate results are kept alongside
+    (up to beyond_cap) instead of being cut by the crate-only slice."""
+    crate = [r for r in ordered if r.get("origin") != "beyond"]
+    beyond = [r for r in ordered if r.get("origin") == "beyond"]
+    return crate[:top_k] + beyond[:beyond_cap]
+
+
 # ---------------------------------------------------------------------------
 # LLM pipelines (Option 1 compiler & Option 3 reranker)
 # ---------------------------------------------------------------------------
 
 def _run_llm_pipeline(user_id: str, query: str, scope: str, horizon: str,
-                      provider: str, mode: str, top_k: int) -> Dict[str, Any]:
+                      provider: str, mode: str, top_k: int,
+                      candidate_pool: Optional[List[Dict[str, Any]]] = None) -> Dict[str, Any]:
     from services.vibe_search import fetch_candidate_pool, extract_query_intent, search_user_crate
     caller = _PROVIDER_CALLERS[provider]
 
     if mode == "rerank":
+        pool = candidate_pool if candidate_pool is not None else fetch_candidate_pool(user_id, scope, horizon)
+        # APP-23 lever 2: select the rerank candidate pool with the LLM compiler's
+        # structured intent (era/label/genre/rotation), not just the regex heuristic —
+        # otherwise the right albums never reach the top-30 for basic genre/era/label
+        # queries. Compiler runs in parallel with the pool fetch; heuristic intent is
+        # the fallback if the compiler call fails.
+        llm_intent_result: Dict[str, Any] = {}
+
+        def _call_compiler_for_pool() -> None:
+            try:
+                llm_intent_result["intent"] = caller(
+                    "compiler", _COMPILER_SYSTEM_PROMPT,
+                    f"Vibe request: {query}\nLibrary scope: {scope}\nTime horizon: {horizon}")
+            except Exception as e:
+                llm_intent_result["error"] = e
+
+        compiler_thread = threading.Thread(target=_call_compiler_for_pool, name="vibe-compiler-pool", daemon=True)
+        compiler_thread.start()
+        heuristic_intent = extract_query_intent(query, catalog=pool)
+        compiler_thread.join()
+        pool_intent = heuristic_intent
+        if "intent" in llm_intent_result:
+            try:
+                pool_intent = _merge_intents(heuristic_intent, validate_compiler_intent(llm_intent_result["intent"]))
+            except Exception as e:
+                logger.warning("Rerank pool intent merge failed, using heuristic intent: %s", e)
         base_results, base_intent = search_user_crate(
             user_id, query, scope=scope, horizon=horizon,
             top_k=RERANK_POOL_SIZE,
-            candidate_pool=fetch_candidate_pool(user_id, scope, horizon),
+            candidate_pool=pool,
+            precomputed_intent=pool_intent,
         )
         rows = [_compact_album_row(a) for a in base_results]
         valid_ids = {row["album_id"] for row in rows if row["album_id"]}
@@ -450,11 +501,12 @@ def _run_llm_pipeline(user_id: str, query: str, scope: str, horizon: str,
         for row, album in zip(rows, base_results):
             if row["album_id"] not in seen:
                 ordered.append(album)
+        results = _keep_beyond(ordered, top_k)
         return {
             "query": query,
             "detected_intent": base_intent,
-            "results_count": len(ordered[:top_k]),
-            "results": ordered[:top_k],
+            "results_count": len(results),
+            "results": results,
             "engine": f"{provider}:rerank",
             "fallback": False,
             "cached": False,
@@ -497,7 +549,8 @@ def _run_llm_pipeline(user_id: str, query: str, scope: str, horizon: str,
 
 def llm_vibe_search(user_id: str, query: str, scope: str = "saved", horizon: str = "all_time",
                     provider: Optional[str] = "auto", mode: Optional[str] = None,
-                    top_k: int = 15) -> Dict[str, Any]:
+                    top_k: int = 15,
+                    candidate_pool: Optional[List[Dict[str, Any]]] = None) -> Dict[str, Any]:
     """
     Entry point for the LLM-upgraded Vibe Digger (APP-19).
 
@@ -528,11 +581,24 @@ def llm_vibe_search(user_id: str, query: str, scope: str = "saved", horizon: str
         return _sanitize_payload(payload)
 
     try:
-        payload = _run_llm_pipeline(user_id, query, scope, horizon, resolved_provider, resolved_mode, top_k)
+        payload = _run_llm_pipeline(user_id, query, scope, horizon, resolved_provider, resolved_mode, top_k,
+                                    candidate_pool=candidate_pool)
     except Exception as e:
         logger.warning("[%s] Vibe LLM (%s/%s) failed after %dms, falling back to heuristic ranker: %s",
                        user_id, resolved_provider, resolved_mode,
                        int((time.monotonic() - started) * 1000), e)
+        # APP-23 lever 1: a stale cached result beats degrading to the heuristic engine
+        try:
+            from services.datastore import get_vibe_search_from_datastore
+            stale = get_vibe_search_from_datastore(user_id, cache_key, allow_stale=True)
+            if stale is not None:
+                payload = dict(stale)
+                payload["cached"] = True
+                payload["stale"] = True
+                logger.info("[%s] Vibe LLM served stale cache after provider failure", user_id)
+                return _sanitize_payload(payload)
+        except Exception as cache_err:
+            logger.warning("[%s] Stale vibe cache fallback failed: %s", user_id, cache_err)
         payload = _heuristic_payload(user_id, query, scope, horizon, top_k)
         payload["fallback"] = True
         payload["fallback_reason"] = safe_str(e)

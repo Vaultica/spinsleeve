@@ -19,6 +19,8 @@ import math
 import unittest
 from unittest.mock import patch, MagicMock
 
+import requests
+
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "src", "report_v2")))
 
 from services import vibe_llm
@@ -413,9 +415,15 @@ class TestLLMVibeSearchOption3Rerank(unittest.TestCase):
 
     def setUp(self):
         vibe_llm._MEMORY_CACHE.clear()
+        # APP-22: isolate the rerank pipeline from the beyond-crate universe assets
+        from services import vibe_search as vs
+        self._universe_state = (vs._UNIVERSE_MATRIX, vs._UNIVERSE_CATALOG, vs._UNIVERSE_LOADED)
+        vs._UNIVERSE_MATRIX, vs._UNIVERSE_CATALOG, vs._UNIVERSE_LOADED = None, [], True
 
     def tearDown(self):
         vibe_llm._MEMORY_CACHE.clear()
+        from services import vibe_search as vs
+        vs._UNIVERSE_MATRIX, vs._UNIVERSE_CATALOG, vs._UNIVERSE_LOADED = self._universe_state
 
     @patch("services.datastore.save_vibe_search_to_datastore")
     @patch("services.datastore.get_vibe_search_from_datastore", return_value=None)
@@ -709,6 +717,65 @@ class TestEvalHarnessQueries(unittest.TestCase):
         for query in module.VIBE_EVAL_QUERIES:
             self.assertIsInstance(query, str)
             self.assertGreater(len(query.strip()), 5)
+
+
+class TestApp23Hardening(unittest.TestCase):
+    """APP-23 lever 1: transient-failure retry + stale-cache fallback."""
+
+    @patch("services.vibe_llm.requests.post")
+    @patch("services.vibe_llm.time.sleep")
+    def test_post_with_retry_recovers_from_transient_timeout(self, mock_sleep, mock_post):
+        ok = MagicMock(status_code=200)
+        ok.json.return_value = {"choices": [{"message": {"content": '{"ranked": []}'}}]}
+        mock_post.side_effect = [requests.exceptions.ReadTimeout("read timed out"), ok]
+        res = vibe_llm.post_with_retry("https://example.invalid", json={}, timeout=2.5)
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(mock_post.call_count, 2)
+        mock_sleep.assert_called_once()
+
+    @patch("services.vibe_llm.requests.post")
+    @patch("services.vibe_llm.time.sleep")
+    def test_post_with_retry_gives_up_after_attempts(self, mock_sleep, mock_post):
+        mock_post.side_effect = requests.exceptions.ReadTimeout("read timed out")
+        with self.assertRaises(requests.exceptions.ReadTimeout):
+            vibe_llm.post_with_retry("https://example.invalid", attempts=2)
+        self.assertEqual(mock_post.call_count, 2)
+
+    @patch("services.datastore.get_vibe_search_from_datastore")
+    @patch("services.vibe_llm.requests.post")
+    def test_stale_cache_served_on_provider_failure(self, mock_post, mock_ds_get):
+        mock_post.side_effect = requests.exceptions.ReadTimeout("read timed out")
+        stale = {"query": "jazz", "engine": "mistral:compiler", "results": [{"album_id": "alb_1"}]}
+        # first call = fresh TTL-checked read (miss), second = allow_stale fallback read
+        mock_ds_get.side_effect = [None, stale]
+        with patch.dict(os.environ, {"MISTRAL_API_KEY": "test-key"}):
+            with patch("services.datastore.get_vibe_search_from_datastore", mock_ds_get):
+                payload = llm_vibe_search("u1", "jazz", provider="mistral", top_k=3)
+        self.assertTrue(payload.get("stale"))
+        self.assertTrue(payload.get("cached"))
+        self.assertEqual(mock_ds_get.call_count, 2)
+        self.assertTrue(mock_ds_get.call_args_list[1].kwargs.get("allow_stale"))
+
+
+    @patch("services.datastore.get_vibe_search_from_datastore", return_value=None)
+    @patch("services.vibe_llm._memory_get", return_value=None)
+    @patch("services.vibe_search.fetch_candidate_pool", return_value=[{"album_id": "alb_1"}])
+    @patch("services.vibe_search.search_user_crate")
+    @patch("services.vibe_llm._PROVIDER_CALLERS", {"mistral": lambda kind, s, u: {
+        "macro_genres": ["Jazz"], "moods": ["nocturnal"], "era_min": 1960, "era_max": 1969,
+        "excluded_moods": [], "expanded_terms": [], "ranked": [{"album_id": "alb_1", "reason": "fits"}]}})
+    def test_rerank_pool_uses_compiler_intent(self, mock_search, mock_pool,
+                                              _mem, _ds):
+        # APP-23 lever 2: the rerank candidate pool is selected with merged compiler
+        # intent (era/genre/label), not the bare heuristic parse.
+        mock_search.return_value = ([{"album_id": "alb_1", "album_name": "A",
+                                      "album_artist_name": "X"}], {"clean_vibe_query": "jazz"})
+        payload = llm_vibe_search("u1-app23", "60s jazz at midnight - pool intent probe", provider="mistral",
+                                  mode="rerank", top_k=3)
+        kwargs = mock_search.call_args.kwargs
+        self.assertIn("macro_genres", kwargs["precomputed_intent"])
+        self.assertEqual(kwargs["precomputed_intent"]["macro_genres"], ["Jazz"])
+        self.assertEqual(list(kwargs["precomputed_intent"].get("decade_range") or []), [1960, 1969])
 
 
 if __name__ == "__main__":

@@ -1018,9 +1018,47 @@ def run_ground_truth(args, kwargs_base: Dict[str, Any]):
         emit_judgment_template(rows, args.emit_judgment)
 
 
+def run_production_dig(provider_arg: str, query: str, albums: List[Dict[str, Any]],
+                       rerank: int = 1, limit: int = 12) -> List[Dict[str, Any]]:
+    """APP-22 A/B: runs the EXACT spinsleeve.cc dig pipeline — the production
+    `services.vibe_discovery` module (compiler intent -> APP-21 recall prompt ->
+    production resolver -> production reranker), with the offline catalog snapshot
+    standing in for fetch_user_album_data. Mirrors routes/crate.py vibe-discovery
+    (limit=12, rerank=1)."""
+    import services.vibe_discovery as vd
+    from services.vibe_llm import resolve_provider_mode
+    provider, _ = resolve_provider_mode(provider_arg, "compiler")
+    if not provider:
+        raise SystemExit("No LLM provider available (set MISTRAL_API_KEY or GEMINI_API_KEY)")
+    fingerprint = vd.build_taste_fingerprint(albums)
+    owned_pairs, owned_keys = vd.build_owned_exclusion(albums)
+    intent = vd.run_compiler_intent(provider, query)
+    owned_sample = sorted(f"{a} :: {b}" for a, b in list(owned_pairs)[:40])
+    user_prompt = (
+        f"Vibe request: {query}\n"
+        f"Compiled intent: {json.dumps(intent, ensure_ascii=False)}\n"
+        f"Taste fingerprint: {json.dumps(fingerprint, ensure_ascii=False)}\n"
+        f"Albums listener owns (do NOT suggest): {json.dumps(owned_sample, ensure_ascii=False)}"
+    )
+    raw_recall = vd._call_llm_recall(provider, vd._DISCOVERY_SYSTEM_PROMPT, user_prompt)
+    suggestions = vd.validate_suggestions(raw_recall)
+    print(f"  [production] intent={intent.get('mode', '?')} | "
+          f"{len(suggestions)} suggestions recalled")
+    sp = vd.build_spotify_client()
+    resolved = vd.resolve_suggestions(suggestions, sp, owned_pairs, owned_keys)
+    print(f"  [production] grounded {len(resolved)}/{len(suggestions)} suggestions")
+    if rerank and resolved:
+        resolved = vd._rerank_resolved(query, resolved, provider)
+    return resolved[:limit]
+
+
 def main():
     parser = argparse.ArgumentParser(description="APP-19B Vibe Discovery prototype harness")
     parser.add_argument("--query", "-q", help="Single query instead of the discovery suite")
+    parser.add_argument("--production", action="store_true",
+                        help="Run the EXACT spinsleeve.cc dig pipeline (services/vibe_discovery: "
+                             "APP-21 recall prompt + production resolver + rerank=1) with the "
+                             "offline catalog snapshot. Use with --query.")
     parser.add_argument("--provider", "-p", default="auto", help="auto|mistral|gemini")
     parser.add_argument("--no-resolve", action="store_true", help="Skip Spotify grounding; recall only")
     parser.add_argument("--include-owned", action="store_true", help="Do not exclude owned albums")
@@ -1087,6 +1125,14 @@ def main():
         return
 
     if args.query:
+        if args.production:
+            resolved = run_production_dig(args.provider, args.query, albums)
+            print(f"\n  Production dig results for \"{args.query}\":")
+            for r in resolved:
+                print(f"  {r.get('album_artist_name','?')} - {r.get('album_name','?')} "
+                      f"({r.get('release_year') or '?'})  why: {r.get('llm_reason') or '-'}  "
+                      f"[sim {r.get('match_similarity')}]")
+            return
         evaluate_query(args.query, **kwargs_base)
         return
 
