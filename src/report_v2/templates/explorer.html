@@ -2895,11 +2895,16 @@
                     menu.innerHTML = '<p class="px-3 py-2 text-[11px] text-gray-500">No active devices — open Spotify somewhere first.</p>';
                     return;
                 }
-                menu.innerHTML = data.devices.map(d => `
+                menu.innerHTML = data.devices.map(d => {
+                    // Some devices (e.g. AVRs) report their id as name — show type instead
+                    const label = (!d.name || d.name === d.id || /^[0-9a-f]{16,}/i.test(d.name)) ? `Unknown ${d.type || 'device'}` : d.name;
+                    const isThisTab = d.id === TT.deviceId;
+                    return `
                     <button onclick="ttTransfer('${d.id}')" class="w-full text-left px-3 py-2 text-xs hover:bg-white/5 flex justify-between gap-2">
-                        <span class="truncate ${d.is_active ? 'text-emerald-400 font-bold' : 'text-gray-300'}">${d.name}</span>
+                        <span class="truncate ${d.is_active ? 'text-emerald-400 font-bold' : 'text-gray-300'}">${label}${isThisTab ? ' (this tab)' : ''}</span>
                         <span class="text-[10px] text-gray-500 uppercase shrink-0">${d.type}</span>
-                    </button>`).join('');
+                    </button>`;
+                }).join('');
             } catch { menu.innerHTML = '<p class="px-3 py-2 text-[11px] text-gray-500">Could not load devices.</p>'; }
         }
 
