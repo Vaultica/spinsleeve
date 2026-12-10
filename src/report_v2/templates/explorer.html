@@ -460,6 +460,10 @@
             <button onclick="ttPrevious()" class="text-gray-400 hover:text-white p-1 text-sm">⏮</button>
             <button id="ttPlayBtn" onclick="ttTogglePlay()" class="w-8 h-8 rounded-full bg-[#1DB954] hover:bg-[#1ed760] text-black flex items-center justify-center text-xs shadow"><span id="ttPlayIcon">▶</span></button>
             <button onclick="ttNext()" class="text-gray-400 hover:text-white p-1 text-sm">⏭</button>
+            <div class="relative">
+                <button onclick="ttDevicesMenu()" title="Play on another device" class="text-gray-400 hover:text-white p-1 text-sm">🔊</button>
+                <div id="ttDeviceMenu" class="absolute bottom-9 right-0 w-56 bg-[#161a22] border border-gray-700 rounded-xl shadow-2xl py-1 hidden z-50 max-h-64 overflow-y-auto"></div>
+            </div>
             <button onclick="ttHideBar()" class="text-gray-500 hover:text-white p-1 text-sm font-bold ml-1">&times;</button>
         </div>
     </div>
@@ -2872,6 +2876,42 @@
             spinAlbum(a.album_id, a.album_name, a.album_artist_name, a.album_image_url).then(ok => {
                 if (!ok) showToastHint();
             });
+        }
+
+        document.addEventListener('click', e => {
+            if (!e.target.closest('#ttDeviceMenu') && !e.target.closest('[onclick="ttDevicesMenu()"]'))
+                document.getElementById('ttDeviceMenu').classList.add('hidden');
+        });
+
+        async function ttDevicesMenu() {
+            const menu = document.getElementById('ttDeviceMenu');
+            if (!menu.classList.contains('hidden')) { menu.classList.add('hidden'); return; }
+            menu.classList.remove('hidden');
+            menu.innerHTML = '<p class="px-3 py-2 text-[11px] text-gray-500">Looking for devices…</p>';
+            try {
+                const res = await fetch(`${TT_PREFIX}/api/turntable/devices`);
+                const data = await res.json();
+                if (!data.devices || !data.devices.length) {
+                    menu.innerHTML = '<p class="px-3 py-2 text-[11px] text-gray-500">No active devices — open Spotify somewhere first.</p>';
+                    return;
+                }
+                menu.innerHTML = data.devices.map(d => `
+                    <button onclick="ttTransfer('${d.id}')" class="w-full text-left px-3 py-2 text-xs hover:bg-white/5 flex justify-between gap-2">
+                        <span class="truncate ${d.is_active ? 'text-emerald-400 font-bold' : 'text-gray-300'}">${d.name}</span>
+                        <span class="text-[10px] text-gray-500 uppercase shrink-0">${d.type}</span>
+                    </button>`).join('');
+            } catch { menu.innerHTML = '<p class="px-3 py-2 text-[11px] text-gray-500">Could not load devices.</p>'; }
+        }
+
+        async function ttTransfer(deviceId) {
+            document.getElementById('ttDeviceMenu').classList.add('hidden');
+            await fetch(`${TT_PREFIX}/api/turntable/devices`, {
+                method: 'POST', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ device_id: deviceId })
+            });
+            // Playback moved off the browser device; the Web Playback SDK stops reporting state
+            document.getElementById('ttTrack').innerText = 'Playing on another device';
+            TT.lastState = null;
         }
 
         function ttHideBar() {

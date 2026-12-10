@@ -60,6 +60,36 @@ def api_turntable_play():
         return jsonify({"status": "error", "message": "Playback failed"}), 502
 
 
+@crate_bp.route("/api/turntable/devices", methods=["GET", "POST"])
+@crate_bp.route("/beta/api/turntable/devices", methods=["GET", "POST"])
+@login_required
+def api_turntable_devices():
+    """List active Spotify Connect devices and transfer playback between them (APP-08)."""
+    token_info = get_token_for_user(session["user_id"], request)
+    if not token_info or not token_info.get("access_token"):
+        return jsonify({"status": "error", "message": "No Spotify token available"}), 401
+    sp = spotipy.Spotify(auth=token_info["access_token"], requests_timeout=10)
+
+    if request.method == "POST":
+        device_id = str((request.get_json(silent=True) or {}).get("device_id", "")).strip()
+        if not device_id:
+            return jsonify({"status": "error", "message": "Missing device_id"}), 400
+        try:
+            sp.transfer_playback(device_id=device_id, force_play=True)
+            return jsonify({"status": "success"})
+        except spotipy.exceptions.SpotifyException as se:
+            return jsonify({"status": "error", "message": se.http_status}), 502
+
+    try:
+        devices = [
+            {"id": d["id"], "name": d["name"], "type": d.get("type", ""), "is_active": d.get("is_active", False)}
+            for d in sp.devices().get("devices", []) if d.get("id")
+        ]
+        return jsonify({"status": "success", "devices": devices})
+    except spotipy.exceptions.SpotifyException as se:
+        return jsonify({"status": "error", "message": se.http_status}), 502
+
+
 @crate_bp.route("/api/preview")
 @crate_bp.route("/beta/api/preview")
 def api_preview():
