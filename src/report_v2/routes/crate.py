@@ -24,6 +24,42 @@ crate_bp = Blueprint("crate", __name__)
 _preview_cache = {}
 
 
+@crate_bp.route("/api/turntable/token")
+@crate_bp.route("/beta/api/turntable/token")
+@login_required
+def api_turntable_token():
+    """Fresh Spotify access token for the Web Playback SDK (needs streaming scope)."""
+    token_info = get_token_for_user(session["user_id"], request)
+    if not token_info or not token_info.get("access_token"):
+        return jsonify({"status": "error", "message": "No Spotify token available"}), 401
+    return jsonify({"status": "success", "access_token": token_info["access_token"]})
+
+
+@crate_bp.route("/api/turntable/play", methods=["POST"])
+@crate_bp.route("/beta/api/turntable/play", methods=["POST"])
+@login_required
+def api_turntable_play():
+    """Start full album playback on the SpinSleeve Turntable Connect device."""
+    data = request.get_json(silent=True) or {}
+    album_id = str(data.get("album_id", "")).strip()
+    device_id = str(data.get("device_id", "")).strip()
+    if not album_id or album_id.startswith(("mock_", "am_mock_")):
+        return jsonify({"status": "error", "message": "No playable album id"}), 400
+    token_info = get_token_for_user(session["user_id"], request)
+    if not token_info or not token_info.get("access_token"):
+        return jsonify({"status": "error", "message": "No Spotify token available"}), 401
+    try:
+        sp = spotipy.Spotify(auth=token_info["access_token"], requests_timeout=10)
+        sp.start_playback(device_id=device_id, context_uri=f"spotify:album:{album_id}")
+        return jsonify({"status": "success"})
+    except spotipy.exceptions.SpotifyException as se:
+        # 403 = Free tier or missing streaming scope; 404 = device not ready
+        return jsonify({"status": "error", "message": se.http_status}), 502
+    except Exception as e:
+        logger.error("Turntable playback failed for %s: %s", album_id, e, exc_info=True)
+        return jsonify({"status": "error", "message": "Playback failed"}), 502
+
+
 @crate_bp.route("/api/preview")
 @crate_bp.route("/beta/api/preview")
 def api_preview():

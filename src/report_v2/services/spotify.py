@@ -28,7 +28,7 @@ def get_oauth_client(request_obj=None):
             pass
     redirect_uri = f"{scheme}://{host}/beta/callback"
 
-    scope = "user-library-read user-library-modify user-read-recently-played user-read-email user-read-private"
+    scope = "user-library-read user-library-modify user-read-recently-played user-read-email user-read-private streaming user-read-playback-state user-modify-playback-state"
     return SpotifyOAuth(
         client_id=SPOTIPY_CLIENT_ID,
         client_secret=SPOTIPY_CLIENT_SECRET,
