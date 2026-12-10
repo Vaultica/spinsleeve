@@ -342,6 +342,20 @@ Notes:
   Verify a prod click logs `Vibe discovery (<provider>) pre-warm done` or
   `served from Datastore cache`, and watch for `Vibe discovery pre-warm thread failed`.
 
+#### Min Instances (no cold starts)
+
+```bash
+  gcloud run services update spotify-dashboard-beta \
+    --region=europe-west2 \
+    --min-instances=1
+```
+
+Notes:
+- One always-warm instance removes cold starts on the dashboard; costs run
+  ~24/7 at idle request rate even with zero traffic.
+- Revert with `--min-instances=0`. Verify with
+  `gcloud run services describe spotify-dashboard-beta --region=europe-west2 --format='value(spec.template.metadata.annotations["autoscaling.knative.dev/minScale"])'`.
+
 ### Legacy Service: `spotify-dashboard-service` (V1 Single-User - Deprecated)
 Retained for disaster recovery rollback. All public traffic has been flipped to `spotify-dashboard-beta` via Firebase Hosting.
 
