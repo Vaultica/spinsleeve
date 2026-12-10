@@ -6,6 +6,28 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ---
 
+## [Unreleased] — APP-08 Virtual Turntable Player (PRs #33, #34)
+### 🎵 APP-08 Phase 1 Slim Player + Connect Device Picker
+* **What:**
+  - **Full-Length Turntable Playback (`feat/app-08-turntable-phase1`, PR #33):**
+    - Web Playback SDK registration of the "SpinSleeve Turntable" Connect device; token refresh via `GET /api/turntable/token`; album playback via `POST /api/turntable/play` (mock ids rejected).
+    - OAuth scope extended with `streaming`, `user-read-playback-state`, `user-modify-playback-state`; spotipy on-disk token cache disabled (`CacheFileHandler("/dev/null")`) — stale `.cache` tokens broke SDK auth.
+    - Gatefold "Spin Record" button (desktop + mobile), hover ▶ Spin badge on crate/unowned/spotlight/vibe sleeves, docked platter bar (spinning label art, play/pause/skip/seek). Bar close pauses playback; 30s previews suppressed while the turntable plays; Free tier falls back to previews with a hint.
+  - **Connect Device Picker (`feat/app-08-device-picker`, PR #34):**
+    - `GET/POST /api/turntable/devices` (spotipy `devices()` / `transfer_playback(force_play=True)`) with speaker-icon dropdown in the platter bar; active device highlighted, click-outside closes.
+    - Id-as-name devices (e.g. WiiM reporting its id) render as "Unknown AVR"; the current browser tab's device is tagged "(this tab)".
+    - Platter bar scaled ×1.5 (larger label art, text and transport controls).
+    - Expandable tracklist: `≣` toggle fetches the spinning album's Side A/B listing (existing `/api/album/<id>/tracks`) into a scrollable panel; clicking a track plays it via a new `track_uri` offset on `POST /api/turntable/play`, with now-playing highlight.
+    - Remote-device control: `GET /api/turntable/state` (5s poll) keeps track, progress bar and spin animation live when playback is on another Connect device; `POST /api/turntable/transport` routes play/pause/next/previous/seek through the Spotify API for remote devices.
+    - Closing the bar pauses this tab's device only; remote playback continues and the state poll stops.
+* **Why:**
+  - Removes the "leave the app to play a full record" break; Phase 1 de-risks SDK auth and Connect reliability ahead of the Phase 2 tactile turntable.
+* **Known limitations:**
+  - Sonos devices are never exposed by the public `GET /me/player/devices` API (private Connect integration) — Sonos hand-off requires the Spotify app.
+* **Deployment:** pending — branches built and user-tested locally; requires user re-login for new OAuth scopes and Spotify Premium.
+
+---
+
 ## [v2.9.6] — 2026-12-06
 ### 🔮 APP-21 Crate Digger Declutter & "Dig Beyond" UX Refinement (PR #30)
 * **What:**

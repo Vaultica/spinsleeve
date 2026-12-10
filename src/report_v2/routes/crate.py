@@ -50,7 +50,9 @@ def api_turntable_play():
         return jsonify({"status": "error", "message": "No Spotify token available"}), 401
     try:
         sp = spotipy.Spotify(auth=token_info["access_token"], requests_timeout=10)
-        sp.start_playback(device_id=device_id, context_uri=f"spotify:album:{album_id}")
+        track_uri = str(data.get("track_uri", "")).strip()
+        offset = {"uri": track_uri} if track_uri else None
+        sp.start_playback(device_id=device_id, context_uri=f"spotify:album:{album_id}", offset=offset)
         return jsonify({"status": "success"})
     except spotipy.exceptions.SpotifyException as se:
         # 403 = Free tier or missing streaming scope; 404 = device not ready
@@ -58,6 +60,98 @@ def api_turntable_play():
     except Exception as e:
         logger.error("Turntable playback failed for %s: %s", album_id, e, exc_info=True)
         return jsonify({"status": "error", "message": "Playback failed"}), 502
+
+
+@crate_bp.route("/api/turntable/devices", methods=["GET", "POST"])
+@crate_bp.route("/beta/api/turntable/devices", methods=["GET", "POST"])
+@login_required
+def api_turntable_devices():
+    """List active Spotify Connect devices and transfer playback between them (APP-08)."""
+    token_info = get_token_for_user(session["user_id"], request)
+    if not token_info or not token_info.get("access_token"):
+        return jsonify({"status": "error", "message": "No Spotify token available"}), 401
+    sp = spotipy.Spotify(auth=token_info["access_token"], requests_timeout=10)
+
+    if request.method == "POST":
+        device_id = str((request.get_json(silent=True) or {}).get("device_id", "")).strip()
+        if not device_id:
+            return jsonify({"status": "error", "message": "Missing device_id"}), 400
+        try:
+            sp.transfer_playback(device_id=device_id, force_play=True)
+            return jsonify({"status": "success"})
+        except spotipy.exceptions.SpotifyException as se:
+            return jsonify({"status": "error", "message": se.http_status}), 502
+
+    try:
+        devices = [
+            {"id": d["id"], "name": d["name"], "type": d.get("type", ""), "is_active": d.get("is_active", False)}
+            for d in sp.devices().get("devices", []) if d.get("id")
+        ]
+        return jsonify({"status": "success", "devices": devices})
+    except spotipy.exceptions.SpotifyException as se:
+        return jsonify({"status": "error", "message": se.http_status}), 502
+
+
+@crate_bp.route("/api/turntable/state")
+@crate_bp.route("/beta/api/turntable/state")
+@login_required
+def api_turntable_state():
+    """Currently-playing snapshot so the bar tracks progress on remote Connect devices (APP-08)."""
+    token_info = get_token_for_user(session["user_id"], request)
+    if not token_info or not token_info.get("access_token"):
+        return jsonify({"status": "error", "message": "No Spotify token available"}), 401
+    try:
+        sp = spotipy.Spotify(auth=token_info["access_token"], requests_timeout=10)
+        pb = sp.current_playback()
+        if not pb or not pb.get("item"):
+            return jsonify({"status": "success", "name": ""})
+        item = pb["item"]
+        images = (item.get("album") or {}).get("images") or [{}]
+        return jsonify({
+            "status": "success",
+            "playing": bool(pb.get("is_playing")),
+            "uri": item.get("uri", ""),
+            "name": item.get("name", ""),
+            "artist": ", ".join(a["name"] for a in item.get("artists", [])),
+            "art": (images[-1] or {}).get("url", ""),
+            "position_ms": pb.get("progress_ms") or 0,
+            "duration_ms": item.get("duration_ms", 0)
+        })
+    except spotipy.exceptions.SpotifyException as se:
+        return jsonify({"status": "error", "message": se.http_status}), 502
+
+
+@crate_bp.route("/api/turntable/transport", methods=["POST"])
+@crate_bp.route("/beta/api/turntable/transport", methods=["POST"])
+@login_required
+def api_turntable_transport():
+    """Transport controls for remote Connect devices, where the Web Playback SDK can't reach (APP-08)."""
+    data = request.get_json(silent=True) or {}
+    action = data.get("action")
+    device_id = str(data.get("device_id", "")).strip() or None
+    if action not in ("toggle", "next", "previous", "seek"):
+        return jsonify({"status": "error", "message": "Unknown action"}), 400
+    token_info = get_token_for_user(session["user_id"], request)
+    if not token_info or not token_info.get("access_token"):
+        return jsonify({"status": "error", "message": "No Spotify token available"}), 401
+    try:
+        sp = spotipy.Spotify(auth=token_info["access_token"], requests_timeout=10)
+        if action == "toggle":
+            pb = sp.current_playback()
+            if pb and pb.get("is_playing"):
+                sp.pause_playback(device_id=device_id)
+            else:
+                sp.start_playback(device_id=device_id)
+        elif action == "next":
+            sp.next_track(device_id=device_id)
+        elif action == "seek":
+            position_ms = int(data.get("position_ms") or 0)
+            sp.seek_track(position_ms=position_ms, device_id=device_id)
+        else:
+            sp.previous_track(device_id=device_id)
+        return jsonify({"status": "success"})
+    except spotipy.exceptions.SpotifyException as se:
+        return jsonify({"status": "error", "message": se.http_status}), 502
 
 
 @crate_bp.route("/api/preview")
