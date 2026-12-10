@@ -160,7 +160,7 @@ Features are indexed with unique alphanumeric category codes. Prioritization and
 | **`APP-05`**    | ✅ ~~Album Sleeve Normalized Play Count Badge ("🔥 X Plays")~~                                          | Core App            | 2–3 hours        | Completed (Revision `00018-c67`)                                                                                                     |
 | **`APP-06`**    | ✅ ~~Crate Digger & SpinPals "Top Pick" Horizon (30D vs. All Time)~~                                    | Core App            | 5–7 hours        | Completed (Revision `00019-9ds`)                                                                                                     |
 | **`APP-07`**    | ✅ ~~Played But Not Owned ("You Should Save These") Library Crate~~                                     | Core App            | 4–6 hours        | Completed (`v2.4.0`: Revision `00032-6f2`)                                                                                           |
-| **`APP-08`**    | Full-Length Virtual Turntable Player (Spotify Web Playback SDK)                                        | Core App            | 8–12 hours       | Medium                                                                                                                               |
+| **`APP-08`**    | Full-Length Virtual Turntable Player (Spotify Web Playback SDK) — Phase 1 slim player *(built, pending deploy)* | Core App            | 4–6 hours        | Medium                                                                                                                               |
 | **`APP-09`**    | Granular Track-Level Telemetry & Audio Archive                                                         | Core App            | 6–8 hours        | Medium                                                                                                                               |
 | **`APP-10`**    | Local Gig Radar: Top Artists Live in Your City (Bandsintown API)                                       | Core App            | 6–8 hours        | Medium                                                                                                                               |
 | **`APP-11`**    | Collector’s Inscriptions: Personal Album Ratings & Archival Notes                                      | Core App            | 5–7 hours        | Low–Med                                                                                                                              |
@@ -172,7 +172,7 @@ Features are indexed with unique alphanumeric category codes. Prioritization and
 | **`APP-17`**    | ✅ ~~Unified Crate Workspace: Combined Saved Library, Unowned Crate & Crate Digger Mode~~               | Core App            | 6–8 hours        | Completed (`v2.8.3`): Consolidated Saved Vinyl & Streamed/Unowned crates, dynamic macro-genre filtering, unified 2-row control deck. |
 | **`APP-18`**    | ✅ ~~Zero-Shot Semantic Text Classification & Adaptive Taxonomy~~                                      | Core App            | 6–8 hours        | Completed (`v2.8.7`: `sentence-transformers/all-MiniLM-L6-v2` semantic classification in `classifier.py`, profiling reports).      |
 | **`APP-19`**    | ✅ ~~Natural Language "Vibe Digger" & Semantic Crate Discovery~~                                        | Core App            | 6–8 hours        | ✅ **Completed** (`v2.9.0`): Model 2 Multi-Intent Hybrid Ranker, in-memory flat vector matrix, gatefold record label imprints, unified crate navigation. Boot warm-up hardening (thread-safe model init, visible diagnostics) in `v2.9.2`. |
-| **`APP-23`**    | Crate Digger Reliability & Latency Spike (Prod Hardening)                                              | Core App            | 3–5 days         | 🎯 **Next spike**: LLM timeout/retry hardening, graceful grounding decay (never empty), universe-as-resolution-cache for faster beyond-crate digs, compiler-intent-driven in-crate ranking. Evidence + referee: parked `feat/app-22-unified-cratedigger-stage-a` (spec §11.2 A/B verdict). |
+| **`APP-23`**    | Crate Digger Reliability & Latency Spike (Prod Hardening) — ✅ shipped (PR #32)                         | Core App            | 3–5 days         | ✅ **Completed**: LLM timeout/retry hardening, graceful grounding decay (never empty), universe-as-resolution-cache, compiler-intent-driven in-crate ranking, golden panel +10, rotating dig messages, `refresh_universe_recent.py`. Follow-up: `APP-24`. |
 | **`POLISH-01`** | ✅ ~~Harmonise "Heavy Rotation" Filter & Simplify Crate Digger~~                                        | Tactical Polish     | 2–3 hours        | Completed (`v2.2.1`)                                                                                                                 |
 | **`POLISH-02`** | ✅ ~~Library Explorer Heavy Rotation Initial Sort (Strict 30D on Load)~~                                | Tactical Polish     | 1 hour           | Completed (`v2.2.2`)                                                                                                                 |
 | **`POLISH-03`** | ✅ ~~Play Count Badge Refinement (Decimal Plays / Newly Added)~~                                        | Tactical Polish     | 1–2 hours        | Completed (`v2.2.2`)                                                                                                                 |
@@ -567,6 +567,23 @@ Features are indexed with unique alphanumeric category codes. Prioritization and
 
 ---
 
+#### `APP-24`: Crate Digger Latency Floor (Dig Speed Pass) [🎯 Next]
+* **Problem:**
+  Post-APP-23 production digs are reliable but slow, with three distinct latency causes layered on top of each other:
+  1. **First dig on a cold instance** (~3–6s): Cloud Run scales to zero, so the boot warmup thread (`app.py:134`) races the first request and the dig blocks on lazy MiniLM load + embeddings/universe asset load + catalog fetch. Subsequent digs are fast.
+  2. **In-crate digs slower than pre-APP-23** (~0.5–5.8s): lever 2 inserted a synchronous LLM compiler-intent call into the in-crate path (`vibe_llm.py`); worst case (2.5s timeout → retry → 2.5s timeout) delays the deterministic ranker that used to be the whole cost.
+  3. **Beyond-crate digs**: serial LLM chain at click time (compiler intent → LLM recall → resolution → rerank), each call with a 2.5s ceiling and retries.
+* **Levers (in order):**
+  1. **Cold start** (~0.5h): Cloud Run `min-instances=1` so boot warmup finishes before any request. Small always-on billing floor. Alternatively pre-bake MiniLM weights in the image (see `DEBT-03`).
+  2. **In-crate trim** (~0.5d): cut the intent call's timeout to ~1.2s and skip retry for it (retry only earns its keep on recall); cache compiled intent per query (user-independent); optionally run intent extraction in parallel with the candidate-pool fetch.
+  3. **Fused LLM call** (long-term, ~2–3d): merge compiler-intent + recall into one structured LLM round trip, removing 1–2 sequential calls from every dig and benefiting both layers. Golden eval referees precision before/after.
+  4. **Aggressive prewarm** ($0 build): widen `maybe_prewarm_discovery` triggers so more digs become cache hits.
+  5. **Progressive UI** (~1d, optional): render in-crate results immediately, append beyond-crate when ready — halves perceived latency without touching the pipeline.
+* **Referee:** Cloud Run request latency logs (p50/p95 per dig layer) before any change; golden eval for the fused-call precision check.
+* **Effort & Complexity:** ~2–4 days (levers 1–3) • **Complexity:** **Medium**
+
+---
+
 #### `APP-03`: In-App User Feedback & Liner Notes Wishlist Collector
   Friends testing SpinSleeve need a quick, seamless way to suggest missing liner notes, report bugs, or recommend features without leaving the application.
 * **Solution:**  
@@ -648,13 +665,15 @@ Features are indexed with unique alphanumeric category codes. Prioritization and
 #### `APP-08`: Full-Length Virtual Turntable Web Player (Spotify Web Playback SDK & Spinning Vinyl Disc)
 * **Problem:**  
   While the 30-second needle-drop preview snippets provide quick auditioning, listeners cannot stream full album tracks directly inside SpinSleeve. Listeners who want to spin an entire record must leave the web app to open Spotify, breaking the immersive physical vinyl ritual.
-* **Solution:**  
-  Build an interactive, physical-style Virtual Turntable Player powered by the **Spotify Web Playback SDK**:
-  1. **Vinyl Disc Extraction Animation:** Clicking "Spin Record" triggers a tactile animation where the high-res 12" vinyl disc slides out from the album jacket sleeve and drops onto the turntable platter.
-  2. **Authentic 33⅓ RPM Platter Rotation:** The vinyl platter and center label art rotate at authentic 33⅓ RPM while playing, synchronized with the tonearm gently resting on the outer groove.
-  3. **Full-Length Streaming (Spotify Premium):** Integrated Spotify Connect device (*"SpinSleeve Hi-Fi Turntable"*). Stream full album tracklists with play/pause, scrub, pitch control, and next/previous track controls.
-  4. **Universal Free Tier Fallback:** If a listener has a Spotify Free account (or Web Playback SDK is unavailable), the player automatically falls back to the existing 30-second needle-drop preview snippets with clear guidance.
-* **Effort & Complexity:** ~8–12 hours (1.5 days) • **Complexity:** **Medium**
+* **Solution (two phases):**
+  **Phase 1 — Slim player (deliver first, ~4–6h):** actually plays full records.
+  1. **SDK device bootstrap:** Load the Web Playback SDK, register a Spotify Connect device ("SpinSleeve Turntable"), token refresh via the existing OAuth flow.
+  2. **Minimal platter player:** docked player panel with spinning label art (CSS rotation, pauses when playback pauses), track title, play/pause, next/prev, seek bar.
+  3. **Spin Record entry point:** "Spin Record" on a sleeve → Premium users get full album playback on the platter; Free/unsupported accounts fall back to the existing 30s needle-drop previews with a one-line hint.
+  **Phase 2 — Full virtual turntable (later, ~4–6h):** tactile layer on top of the Phase 1 device — vinyl-disc extraction animation from the jacket sleeve, tonearm resting on the outer groove, pitch control, richer queue management. No backend changes needed; Phase 1 de-risks SDK auth and Connect device reliability first.
+  **Constraint:** Web Playback SDK is Premium-only; the preview fallback is mandatory, not optional polish.
+* **Effort & Complexity:** ~8–12 hours total (Phase 1: 4–6h, Phase 2: 4–6h) • **Complexity:** **Medium**
+* **Status (Phase 1 built, branch `feat/app-08-turntable-phase1`, pending deploy):** OAuth scope now includes `streaming` + playback scopes; spotipy on-disk token cache disabled (stale `.cache` served pre-scope tokens and broke SDK auth). Endpoints `GET /api/turntable/token` + `POST /api/turntable/play` (mock ids rejected). Gatefold "Spin Record" button (desktop + mobile), docked platter bar (spinning label art, play/pause/skip/seek), hover ▶ Spin badge on crate/unowned/spotlight/vibe sleeves, bar close pauses playback, 30s previews suppressed while the turntable plays, Free tier falls back to previews with a hint. Requires user re-login (new scopes) and Spotify Premium.
 
 ---
 
@@ -961,12 +980,13 @@ Features are indexed with unique alphanumeric category codes. Prioritization and
 | **`APP-01`** | 12" Gatefold Tracklisting & Side A/B Splits | Core App | 4–6h | Spotify Web API, Jinja2, Tailwind CSS | **Medium:** Completes tactile physical record feel with track-level auditioning. |
 | **`APP-02a`** | ✅ ~~Apple Music Backend Pipeline & JWT Ingestion~~ | Core App | 8–10h | Apple Developer JWT (.p8), BigQuery, Flask REST API | ✅ **Completed** (`v2.8.5`): Automated ES256 JWT minting, Apple Music API library ingestion, canonical deduplication, and provider bridging. |
 | **`APP-02b`** | 🔄 **In Progress** (`v2.8.6` / PR #11) | Core App | 8–12h | MusicKit JS v3, Tailwind CSS, JavaScript | 🔄 **In Progress (`feat/app-02b-musickit-frontend`)**: Route-scoped `/beta` isolation, MusicKit JS v3, mock/sandbox & live collection onboarding UI, sync toasts, 97/97 tests passing. Live Apple Developer Program (£79) pending. |
+| **`APP-24`**    | Crate Digger Latency Floor (Dig Speed Pass)                                                            | Core App            | 2–4 days         | 🎯 **Next spike**: cold-start fix (`min-instances=1`), in-crate intent-call timeout trim + intent caching, fused intent+recall LLM call (long-term), aggressive prewarm, progressive UI. Referee: Cloud Run latency logs + golden eval. |
 | **`APP-03`** | In-App Feedback & Wishlist Collector | Core App | 5–7h | Cloud Datastore (`Feedback`), Flask, Admin UI | **Medium:** Frictionless feedback loop directly from active listeners. |
 | **`APP-04`** | Music Legend Illustrated Avatars | Core App | 4–5h | SVG Vector Graphics, Datastore, Tailwind CSS | **Low:** Aesthetic charm and personal flair for users without profile photos. |
 | **`APP-05`** | ✅ ~~Album Sleeve Normalized Play Count Badge~~ | Core App | 2–3h | Jinja2, Tailwind CSS, JavaScript | ✅ **Completed** (Revision `00018-c67`): Normalized spins with flame badge, singular/plural formatting, and detailed hover tooltip across Library Explorer, Crate Digger, and SpinPals. |
 | **`APP-06`** | ✅ ~~Crate Digger & SpinPals Dynamic Time Horizon~~ | Core App | 5–7h | BigQuery SQL, Python Flask, JavaScript | ✅ **Completed:** Rolling 30D play count aggregation in BQ view, 2-way horizon toggles in Crate Digger & SpinPals, and 30D library sort. |
 | **`APP-07`** | ✅ ~~Played But Not Owned ("You Should Save These") Crate~~ | Core App | 4–6h | BigQuery SQL, Flask, Spotify API | ✅ **Completed** (`v2.4.0`: Revision `00032-6f2`): Uncovers streamed favourites missing from the vinyl shelf with amber dashed sleeves, multi-track rule, time horizons, and 1-click Spotify Search API library save. |
-| **`APP-08`** | Full-Length Virtual Turntable Web Player | Core App | 8–12h | Spotify Web Playback SDK, CSS Keyframes, Web Audio | **High:** Immersive full-length streaming with vinyl disc sliding from sleeve onto rotating 33⅓ platter. |
+| **`APP-08`** | Virtual Turntable Player (Phase 1 slim) | Core App | 4–6h | Spotify Web Playback SDK, CSS Keyframes | **High:** Full-length in-app streaming — SDK Connect device + docked platter player, preview fallback for Free tier. Phase 2 (extraction animation, tonearm, pitch) follows. |
 | **`APP-09`** | Granular Track-Level Telemetry & Audio Archive | Core App | 6–8h | BigQuery SQL, Spotify Web API, Tailwind CSS, JavaScript | **Medium:** Granular track-level playback history, dynamic genre filtering, 30s needle-drop previews, and relative timestamps. |
 | **`APP-10`** | Local Gig Radar: Top Artists Live in Your City | Core App | 6–8h | Bandsintown API, DICE Deep-Links, BigQuery SQL, Flask, Tailwind CSS | **High:** Connects vinyl listening telemetry to live concerts in the user's city with 1-click DICE checkout. |
 | **`APP-11`** | Collector’s Inscriptions & Ratings | Core App | 5–7h | Cloud Datastore, BigQuery, Jinja2, Tailwind CSS | **High:** Personal 5-star ratings, handwritten liner notes, and dual OLTP/BigQuery storage for taste analysis. |
