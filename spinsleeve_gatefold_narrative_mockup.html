@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="en">
+<!--
+  APP-20 Design Mockup (static, no backend): Gatefold Narrative Layout
+  Companion to APP_20_NARRATIVE_ENRICHMENT_SPEC.md section 3.1.
+  Mirrors the live gatefold classes from src/report_v2/templates/explorer.html.
+  Two sample states: (A) rich long-tail album with golden narrative row,
+  (B) sparse album with only the legacy APP-16 description (fallback parity).
+  Open directly in a browser.
+-->
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SpinSleeve — APP-20 Gatefold Narrative Mockup</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<style>
+  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+</style>
+</head>
+<body class="bg-gray-950 text-gray-300 p-6 md:p-10">
+
+<div class="max-w-6xl mx-auto">
+  <h1 class="text-xl md:text-2xl font-black text-white">APP-20 Gatefold Narrative Layout — Mockup</h1>
+  <p class="text-sm text-gray-500 mt-1 mb-6">Section 3.1 of <span class="mono text-emerald-400">APP_20_NARRATIVE_ENRICHMENT_SPEC.md</span> · static design preview only</p>
+
+  <div class="grid grid-cols-1 lg:grid-cols-2 gap-8 items-start">
+
+    <!-- ============ STATE A: Rich long-tail album (golden narrative row) ============ -->
+    <div class="bg-gray-900 border border-gray-800 rounded-xl shadow-2xl p-5 relative">
+
+      <!-- Title & Artist -->
+      <div class="flex items-start justify-between gap-4 mb-2">
+        <div>
+          <h3 class="text-xl font-black text-white leading-tight">Doll Creature</h3>
+          <p class="text-sm font-semibold text-emerald-400 mt-0.5">Max Eastley &amp; David Toop</p>
+        </div>
+        <button class="text-gray-400 hover:text-white p-1 text-2xl font-bold">&times;</button>
+      </div>
+
+      <!-- Liner Notes & Reordered Sections (APP-01 Sequence) -->
+      <div class="space-y-4 text-xs text-gray-300 leading-relaxed mt-4">
+
+        <!-- 1. Narrative (APP-20 restructure) -->
+        <div id="modalDescriptionSection">
+          <h4 class="text-[10px] font-mono uppercase tracking-wider text-gray-400 font-bold mb-1">Album Narrative &amp; Critical Reception</h4>
+
+          <!-- Hero pull-quote -->
+          <blockquote class="border-l-2 border-emerald-500/60 pl-3 my-2">
+            <p class="italic text-sm text-gray-200 leading-snug">“Criminally long out of print — both men's first recording together since 1994’s Buried Dreams.”</p>
+            <cite class="not-italic mono text-[10px] text-gray-500 mt-1 block">— CritiqueBrainz</cite>
+          </blockquote>
+
+          <!-- The Story -->
+          <div class="mt-3">
+            <h5 class="mono text-[10px] uppercase tracking-wider text-emerald-400/80 font-bold mb-1">The Story</h5>
+            <p class="text-xs text-gray-300">Recorded in a single weekend session, <em>Doll Creature</em> reunites two pioneers of improvised sound art whose 1975 collaboration <em>New and Rediscovered Musical Instruments</em> remains a touchstone of the genre. Two decades of silence dissolve into sparse, patient duets for hydrophone, bowed metal, and processed flute.</p>
+          </div>
+
+          <!-- The Sound + semantic tag strip (APP-16, now on all templates) -->
+          <div class="mt-3">
+            <h5 class="mono text-[10px] uppercase tracking-wider text-emerald-400/80 font-bold mb-1">The Sound</h5>
+            <p class="text-xs text-gray-300">Deep-listening ambient improvisation — field recordings bending toward chamber minimalism, all negative space and resonance.</p>
+            <div id="modalSemanticTags" class="flex flex-wrap items-center gap-1.5 my-2">
+              <span class="mono text-[9px] uppercase px-2 py-0.5 rounded-full bg-gray-800 text-gray-400 border border-gray-700">Ambient</span>
+              <span class="mono text-[9px] uppercase px-2 py-0.5 rounded-full bg-gray-800 text-gray-400 border border-gray-700">Experimental</span>
+              <span class="mono text-[9px] uppercase px-2 py-0.5 rounded-full bg-gray-800 text-gray-400 border border-gray-700">Hypnagogic</span>
+              <span class="mono text-[9px] uppercase px-2 py-0.5 rounded-full bg-gray-800 text-gray-400 border border-gray-700">Late Night</span>
+            </div>
+          </div>
+
+          <!-- Critical Reception panel -->
+          <div id="modalReceptionSection" class="bg-gray-800/40 rounded-lg border border-gray-800 p-3 my-3">
+            <h5 class="mono text-[10px] uppercase tracking-wider text-gray-400 font-bold mb-2">Critical Reception</h5>
+
+            <!-- Score chips (existing #modalScores badges, unchanged styling) -->
+            <div class="flex flex-wrap items-center gap-2 mb-2">
+              <span class="mono text-[10px] px-2 py-0.5 rounded bg-emerald-900/60 text-emerald-300 border border-emerald-700/60 font-bold">The Quietus ★★★★☆</span>
+              <span class="mono text-[10px] px-2 py-0.5 rounded bg-gray-800 text-gray-300 border border-gray-700">Discogs 4.1/5</span>
+              <span class="mono text-[10px] px-2 py-0.5 rounded bg-gray-800 text-gray-300 border border-gray-700">TADB 78/100</span>
+            </div>
+
+            <!-- Reception entries: quote + publication + score + external link -->
+            <ul class="space-y-1.5">
+              <li class="flex items-start gap-2 text-[11px] text-gray-400">
+                <span class="text-emerald-400 mt-0.5">▸</span>
+                <span class="flex-1">“A masterclass in restraint — every sound earns its place.” <a href="#" class="mono text-[10px] text-gray-600 hover:text-emerald-400">— The Quietus ↗</a></span>
+              </li>
+              <li class="flex items-start gap-2 text-[11px] text-gray-400">
+                <span class="text-emerald-400 mt-0.5">▸</span>
+                <span class="flex-1">“Eastley's hydrophones and Toop's electronics converse like old friends.” <a href="#" class="mono text-[10px] text-gray-600 hover:text-emerald-400">— PopMatters ↗</a></span>
+              </li>
+            </ul>
+          </div>
+
+          <!-- Legacy -->
+          <p class="italic text-[11px] text-gray-500">Now considered a cult classic of the UK lower-case scene following its 2012 reissue.</p>
+
+          <!-- Provenance footer -->
+          <p class="mono text-[9px] text-gray-600 mt-2 pt-2 border-t border-gray-800/60">
+            Compiled from
+            <a href="#" class="underline decoration-dotted hover:text-emerald-400">Wikipedia</a> ·
+            <a href="#" class="underline decoration-dotted hover:text-emerald-400">CritiqueBrainz</a> ·
+            <a href="#" class="underline decoration-dotted hover:text-emerald-400">Last.fm</a> ·
+            <a href="#" class="underline decoration-dotted hover:text-emerald-400">TheAudioDB</a>
+          </p>
+        </div>
+
+        <!-- 3. Tracklisting (unchanged) -->
+        <div class="pt-3 border-t border-gray-800/80">
+          <h4 class="text-[10px] font-mono uppercase tracking-wider text-gray-400 font-bold mb-2 flex items-center justify-between">
+            <span>12" Gatefold Tracklisting &amp; Side Splits</span>
+            <span class="text-emerald-400 font-mono">8 tracks</span>
+          </h4>
+          <p class="text-xs text-gray-500 italic">(unchanged APP-01 section)</p>
+        </div>
+
+        <!-- 4. Personnel (unchanged) -->
+        <div>
+          <h4 class="text-[10px] font-mono uppercase tracking-wider text-gray-400 font-bold mb-1">Production &amp; Personnel Credits</h4>
+          <p class="text-xs text-gray-500 italic">(unchanged APP-16 section)</p>
+        </div>
+      </div>
+
+      <!-- Footer -->
+      <div class="mt-6 pt-4 border-t border-gray-800/80 flex items-center justify-between text-[11px] text-gray-500">
+        <span>Paradise of Recordings · 2012</span>
+        <span class="text-emerald-500 font-mono font-semibold flex items-center gap-1.5">✓ SpinSleeve Verified</span>
+      </div>
+    </div>
+
+    <!-- ============ STATE B: Sparse album (legacy APP-16 fallback parity) ============ -->
+    <div class="bg-gray-900 border border-gray-800 rounded-xl shadow-2xl p-5 relative opacity-90">
+
+      <div class="flex items-start justify-between gap-4 mb-2">
+        <div>
+          <h3 class="text-xl font-black text-white leading-tight">Palais d'Argile</h3>
+          <p class="text-sm font-semibold text-emerald-400 mt-0.5">Feu! Chatterton</p>
+        </div>
+        <button class="text-gray-400 hover:text-white p-1 text-2xl font-bold">&times;</button>
+      </div>
+
+      <div class="space-y-4 text-xs text-gray-300 leading-relaxed mt-4">
+        <div>
+          <h4 class="text-[10px] font-mono uppercase tracking-wider text-gray-400 font-bold mb-1">Album Narrative &amp; Critical Reception</h4>
+          <!-- Fallback: single italic paragraph, exactly today's rendering. No hero quote, no reception panel, no provenance footer — sections hide independently. -->
+          <p class="italic text-gray-300">Deuxième album du groupe parisien, enregistré à l'Argile Studio. Une rupture avec la première atmosphère, entre rock ciselé et chanson littéraire.</p>
+          <div class="flex flex-wrap items-center gap-2 my-2">
+            <span class="mono text-[10px] px-2 py-0.5 rounded bg-gray-800 text-gray-300 border border-gray-700">Discogs 3.8/5</span>
+          </div>
+        </div>
+        <div class="pt-3 border-t border-gray-800/80">
+          <h4 class="text-[10px] font-mono uppercase tracking-wider text-gray-400 font-bold mb-2 flex items-center justify-between">
+            <span>12" Gatefold Tracklisting &amp; Side Splits</span>
+            <span class="text-emerald-400 font-mono">11 tracks</span>
+          </h4>
+          <p class="text-xs text-gray-500 italic">(unchanged APP-01 section)</p>
+        </div>
+      </div>
+
+      <div class="mt-6 pt-4 border-t border-gray-800/80 flex items-center justify-between text-[11px] text-gray-500">
+        <span>Cliffdiver / Sony · 2018</span>
+        <span class="text-emerald-500 font-mono font-semibold flex items-center gap-1.5">✓ SpinSleeve Verified</span>
+      </div>
+    </div>
+
+  </div>
+
+  <p class="mono text-[10px] text-gray-600 mt-8">
+    State A: golden <span class="text-gray-400">album_narrative</span> row → hero pull-quote, Story/Sound sections, reception panel, legacy line, provenance chips. State B: no golden row → today's single-paragraph fallback (zero regression). Anchor rail (lg only) retargets ⭐ to <span class="text-gray-400">#modalReceptionSection</span>.
+  </p>
+</div>
+
+</body>
+</html>

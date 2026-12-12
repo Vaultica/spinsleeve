@@ -86,6 +86,8 @@ composable, attributed sections. All sections are optional and independently hid
 
 ```json
 {
+  "pull_quote":         "<=20-word editorial hero line (from reception or narrative)",
+  "pull_quote_source":  "Pitchfork",
   "background":         "2–4 sentence origin/story paragraph",
   "sound_and_style":    "2–3 sentence sonic description with genre/mood vocabulary",
   "critical_reception": [
@@ -98,6 +100,49 @@ composable, attributed sections. All sections are optional and independently hid
   "narrative_extractor_version": "app20-1.0"
 }
 ```
+
+### 3.1 Gatefold Layout & Metadata Presentation (UI Contract)
+
+The goal is a gatefold that *visually organizes* the additional metadata instead of appending
+another prose blob. The current layout renders one italic paragraph (`#modalDescription`), a
+flat score-chip row (`#modalScores`), tracklisting, and personnel — see the live structure in
+`src/report_v2/templates/explorer.html` (`<!-- Liner Notes & Reordered Sections (APP-01 Sequence) -->`)
+and the same block in `pals.html` / `recommend.html`. A static design mockup accompanies this
+spec: `spinsleeve_gatefold_narrative_mockup.html`.
+
+**Narrative block layout (replaces the single paragraph):**
+
+1. **Hero pull-quote** — `pull_quote` in larger italic serif-feel type with em-dash attribution
+   ("— Pitchfork"). Rendered only when a quote exists; the visual anchor of the block.
+2. **"The Story"** (`background`) — regular prose under the existing mono-uppercase section
+   header style (`text-[10px] font-mono uppercase tracking-wider text-gray-400`).
+3. **"The Sound"** (`sound_and_style`) — prose directly beneath, with the APP-16 semantic tag
+   strip (`#modalSemanticTags`, currently recommend.html-only) relocated here in **all three
+   templates** for parity.
+4. **Critical Reception panel** — an inset card (`bg-gray-800/40 rounded-lg border border-gray-800 p-3`)
+   containing: (a) the existing score-badge chip row (Metacritic / Pitchfork / AllMusic /
+   Guardian / Discogs), and (b) up to 3 reception entries, each a one-line quote fragment with
+   publication, score, and an external-link icon opening `url`. The right-side anchor rail's
+   ⭐ anchor retargets from `#modalScores` to this panel (`#modalReceptionSection`); the 📖
+   anchor keeps targeting the narrative block.
+5. **Legacy note** (`legacy`) — single short italic line under the reception panel, hidden when null.
+6. **Provenance footer** — compact mono line: `Compiled from Wikipedia · Pitchfork · Last.fm · CritiqueBrainz`
+   with links, derived from the `provenance` JSON. Liner-notes-ethics made visible (spec §7).
+
+**Progressive disclosure & degradation:**
+
+- Sections render/hide independently (no placeholders); templates must not depend on the
+  golden narrative existing.
+- **Fallback parity:** when only the legacy `APP-16` description exists (no golden row), the
+  block renders exactly today's single-italic-paragraph layout — zero regression for
+  un-enriched albums.
+- Narrative > ~900 chars truncates behind an inline "Read full liner notes" toggle
+  (no new modal; expands in place, consistent with gatefold interaction patterns).
+- Mobile: reception entries stack; the anchor rail is already `hidden lg:flex` and unchanged.
+
+**Data plumbing:** all of the above is served from the golden `album_narrative` row joined in
+`src/report_v2/services/catalog.py` (§4); the JS that populates `openGatefold()` receives the
+structured object once and templates render chips/sections client-side — no additional fetches.
 
 Serving rules:
 
@@ -242,7 +287,8 @@ Assume ~200 albums/day in enrichment backlog, ~10k album catalog:
 | `src/pipeline_v2/narrative.py` | **New** — LLM synthesis job, validation, `album_narrative` writer |
 | `src/pipeline_v2/ratelimit.py` | **New** — shared token bucket + backoff helper for fetchers |
 | `src/report_v2/services/catalog.py` | Join `album_narrative` into gatefold payload builders |
-| `src/report_v2/templates/explorer.html`, `pals.html`, `recommend.html` | Attributed narrative sections + review-score chips |
+| `src/report_v2/templates/explorer.html`, `pals.html`, `recommend.html` | Restructured narrative block per §3.1 (hero pull-quote, Story/Sound sections, reception panel, provenance footer, anchor retarget, semantic-tag parity) |
+| `spinsleeve_gatefold_narrative_mockup.html` | **New** — standalone static design mockup (Tailwind CDN, two sample albums: rich long-tail + sparse fallback) mirroring the live gatefold classes |
 | `tests/` | Unit tests (all HTTP mocked) per §11 |
 
 ---
