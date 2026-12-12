@@ -69,6 +69,25 @@ harness):
 (dot product); container memory +~1 GB model weights — needs a Cloud Run
 memory bump and the model pre-baked into the image (DEBT-03 pattern).
 
+### 3.1 Deployment caveats (measured, not assumed — part of the spike)
+
+Of the three deployment risks, only load/latency is real:
+
+| Concern | Verdict | Notes |
+|---|---|---|
+| Cloud Build size | **Not a concern** | Weights enter as one Docker layer (~1.2 GB fp32 / ~600 MB fp16); +2–4 min build; Artifact Registry unaffected. |
+| Image / deploy size | **Manageable** | Slower first pull per new instance only; Cloud Run caches per region. |
+| Load time & query latency | **The real risk** | Two flavors: (a) cold-start model load ~10–30 s on Cloud Run CPU (vs ~1–2 s for MiniLM) — needs `min-instances=1` + boot `warmup_vibe_engine`; (b) **per-query embedding latency ~100–500 ms on CPU vs ~10–20 ms for MiniLM** — lands directly on dig latency that APP-24 is already fighting. Plus memory: fp16 weights ~1.2 GB + activations → Cloud Run memory bump (1→2 GiB) and higher hosting cost. |
+
+**Measurement gate (must pass before any ship decision):** on a Cloud Run-shaped
+instance (1 vCPU), measure cold-start load time and p95 single-query embedding
+latency, fp16 (and int8/ONNX if available). If p95 query-embed > ~150 ms or
+cold start > ~15 s without `min-instances`, the in-service swap fails the gate
+and fallback options apply:
+
+- **Quantization:** int8/ONNX export cuts both load time and per-query cost substantially.
+- **Hosted query embedding:** keep the 1024-dim Qwen3 document matrices (computed offline, free) and embed live queries via a hosted endpoint (e.g. Vertex AI prediction, ~50 ms, pennies/query). Document and query embeddings must share the same model — so the service either runs Qwen3 locally or calls it; there is no mixed-embedder option.
+
 *Effort:* ~1 day for the spike (mostly unattended embedding time) • 1–2 days
 total if shipped. **Decision gate, not a commitment.**
 
