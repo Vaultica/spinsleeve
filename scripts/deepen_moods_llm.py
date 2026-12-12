@@ -69,6 +69,8 @@ def recall(provider: str, user_prompt: str, timeout: float) -> Dict[str, Any]:
     from services.vibe_llm import _PROVIDER_CALLERS
     old = os.environ.get("VIBE_LLM_TIMEOUT")
     os.environ["VIBE_LLM_TIMEOUT"] = str(timeout)
+    # 50-album batch reply needs far more than the app's 800-token rerank cap
+    os.environ.setdefault("VIBE_LLM_MAX_TOKENS", "8192")
     try:
         return _PROVIDER_CALLERS[provider]("rerank", SYSTEM_PROMPT, user_prompt)
     finally:
@@ -193,7 +195,15 @@ def main():
         user_prompt = PROMPT_TPL.format(vocab=", ".join(MOOD_KEYS), max_moods=MAX_MOODS,
                                         rows=batch_rows(chunk))
         try:
-            data = recall(args.provider, user_prompt, args.timeout)
+            data = None
+            for attempt in range(3):  # stochastic JSON errors: reroll the same batch
+                try:
+                    data = recall(args.provider, user_prompt, args.timeout)
+                    break
+                except Exception as e2:
+                    if attempt == 2:
+                        raise
+                    print(f"  attempt {attempt + 1} failed ({type(e2).__name__}: {e2}); retrying")
         except Exception as e:
             print(f"  batch {bi + 1}/{n_batches} failed: {type(e).__name__}: {e} — checkpoint saved, rerun to resume")
             break
@@ -213,9 +223,22 @@ def main():
             time.sleep(args.sleep)
 
     by_id = {str(a.get("album_id")): a for a in albums}
+    # apply the checkpoint to the catalog in place — the checkpoint is the source
+    # of truth, so this also heals tags from any earlier interrupted run
+    from collections import defaultdict
+    counts = defaultdict(int)
+    for a in albums:
+        aid = str(a.get("album_id"))
+        if aid in ckpt and ckpt[aid] and not a.get("derived_moods"):
+            a["derived_moods"] = ckpt[aid]
+        if a.get("derived_moods"):
+            counts[len(a["derived_moods"])] += 1
+    with open(CATALOG_PATH, "w", encoding="utf-8") as f:
+        json.dump(albums, f, ensure_ascii=False)
     fill = sum(1 for a in albums if a.get("derived_moods"))
     print(f"done: {applied} rows newly tagged | derived_moods fill now {fill}/{len(albums)} "
           f"({100 * fill / len(albums):.0f}%) | assessed total {len(ckpt)}")
+    print(f"moods-per-row histogram: {dict(sorted(counts.items()))}")
     print("next: re-ship the matrix -> .venv/bin/python3 scripts/build_universe.py --embed-only")
 
 
