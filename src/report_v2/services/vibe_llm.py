@@ -283,7 +283,7 @@ def _call_gemini(kind: str, system_prompt: str, user_prompt: str) -> Dict[str, A
                 "generationConfig": {
                     "responseMimeType": "application/json",
                     "temperature": 0.2,
-                    "maxOutputTokens": 800 if kind == "rerank" else 300,
+                    "maxOutputTokens": int(safe_float(os.environ.get("VIBE_LLM_MAX_TOKENS"), 800 if kind == "rerank" else 300)),
                 },
             },
             timeout=_llm_timeout(),

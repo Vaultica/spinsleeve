@@ -161,6 +161,9 @@ def embed_and_ship(albums: List[Dict[str, Any]]) -> Dict[str, int]:
             f"({a.get('release_year') or ''})" if a.get("release_year") else "",
             a.get("family"), a.get("era"),
             ", ".join(a.get("artist_genres") or []),  # scene anchors for vibe adjectives
+            a.get("macro_genre") or "",  # APP-18 tags (Phase 4) — mood/genre vocabulary for vibe matching
+            a.get("derived_moods") if isinstance(a.get("derived_moods"), str)
+            else ", ".join(a.get("derived_moods") or []),
         ]))
         for a in albums
     ]
