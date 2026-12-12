@@ -263,13 +263,57 @@ Key decisions:
    Last.fm 1 rps, search API per provider quota); exponential backoff on 429/5xx; all timeouts
    5s like existing fetchers.
 
+### 4.1 Album ↔ Source Matching & Candidate Resolution
+
+**Problem:** the current fetchers resolve sources by taking the first search hit
+(`results[0]` in `fetch_discogs_data()`, `rgs[0]` in `fetch_musicbrainz_data()`, substring
+title matching in `fetch_wikipedia_data()`). For badge data a wrong join is a cosmetic bug;
+for `APP-20` it is fatal — a wrong match feeds the LLM synthesizer, which will confidently
+write a narrative about **the wrong album** and the gatefold presents it as editorial truth.
+Every added source multiplies the risk.
+
+**Matching ladder (per source, in order — never search when an ID path exists):**
+
+1. **ID-first joins (zero ambiguity):**
+   - Spotify/Apple Music `album_id` → `album_provider_ids` → `canonical_album_key` (existing `APP-16` bridge).
+   - MusicBrainz release-group ID (already stored by `fetch_musicbrainz_data()`) → CritiqueBrainz,
+     Last.fm (`mbid` parameter), TheAudioDB, ListenBrainz.
+   - Wikipedia title (already resolved) → `pageprops.wikibase_item` → Wikidata → review scores + external IDs.
+2. **Scored search fallback** (only when no ID path): a shared matcher module
+   (`src/pipeline_v2/matching.py`) normalizes both sides (diacritics folded, punctuation
+   stripped, leading `The ` dropped, `clean_search_term()` edition stripping reused, editions
+   normalized via `compute_canonical_album_key()` semantics) and scores candidates on **both
+   artist and title**: exact normalized equality > token-set match > fuzzy ratio
+   (`rapidfuzz`/`difflib`, ≥0.85 threshold). Penalties for `live`, `greatest hits`,
+   `soundtrack`, `tribute`, `karaoke`, `various artists`; MusicBrainz candidates additionally
+   filtered by `primary-type: album` (unless the album is known to be otherwise) and
+   artist-name disambiguation checked.
+3. **Reject-on-ambiguity:** if the top two candidates score within a small margin (≤0.03),
+   resolve to **no match** — a missing narrative beats a wrong one (fallback chain §8 handles
+   the empty case). Wrong-match is strictly worse than no-match by design.
+4. **Consensus boost:** when two independent sources resolve to the same release via ID
+   (e.g. MBID shared by CritiqueBrainz and Last.fm), the match is confirmed and
+   `confidence_score` raised; sources that only agree via search get no boost.
+
+**Auditability & reprocessing:**
+
+- Every raw-table row gains `match_status` (`id | search | ambiguous | none`) and
+  `match_score FLOAT64`; ambiguous candidates keep their top-2 records in `raw_payload` for
+  admin review. Synthesis **refuses** rows with `match_status in ('ambiguous', 'none')` for
+  that source — partial source coverage is fine, wrong coverage is not.
+- Matching is versioned with `extractor_version`; bumping it re-runs matching over cached
+  `raw_payload` without refetching sources.
+- The existing `results[0]` behaviours in Discogs/MusicBrainz fetchers are migrated onto the
+  shared matcher as part of Phase 1 (behavior-preserving for exact hits, safer for the rest).
+
 ---
 
 ## 5. BigQuery Schemas (feature-suffixed during build per guardrails)
 
 New Tier-1 raw tables share the `APP-16` raw shape:
 `canonical_album_key STRING`, `fetched_at TIMESTAMP NOT NULL`, `extractor_version STRING`,
-`confidence_score FLOAT64`, `raw_payload JSON`, plus source columns:
+`confidence_score FLOAT64`, `raw_payload JSON`, `match_status STRING` (`id | search | ambiguous | none`, §4.1),
+`match_score FLOAT64`, plus source columns:
 
 - `enrichment_raw_wikidata`: `wikidata_qid`, `review_score`, `review_score_source`,
   `external_ids JSON` (metacritic/allmusic/pitchfork/discogs links)
@@ -352,6 +396,7 @@ Assume ~200 albums/day in enrichment backlog, ~10k album catalog:
 | Path | Change |
 |---|---|
 | `src/pipeline_v2/enrich.py` | Upgrade `fetch_wikipedia_data()` to full-section extraction; add collectors for wikidata/lastfm/theaudiodb/critiquebrainz + raw-table writes; Stage R2 long-tail fetcher |
+| `src/pipeline_v2/matching.py` | **New** — shared album↔source matcher (normalization, artist+title scoring, ambiguity rejection, `match_status`) used by all fetchers (§4.1) |
 | `src/pipeline_v2/narrative.py` | **New** — LLM synthesis job, validation, `album_narrative` writer |
 | `src/pipeline_v2/ratelimit.py` | **New** — shared token bucket + backoff helper for fetchers |
 | `src/report_v2/services/catalog.py` | Join `album_narrative` into gatefold payload builders |
@@ -368,6 +413,7 @@ Assume ~200 albums/day in enrichment backlog, ~10k album catalog:
 
 1. `fetch_wikipedia_full_sections` — section split on fixture wikitext; discography/redirect guards; remaster-name cleaning (reuse `clean_search_term`).
 2. Each new collector — fixture JSON → typed dict; 429/timeout → `{}` (never raises).
+2b. Matcher (`matching.py`) — fixture candidate sets: exact/token/fuzzy scoring on artist+title; edition/compilation penalties; ambiguity margin → `no match`; ID-first path bypasses search; `match_status`/`match_score` written to raw rows; Discogs/MusicBrainz fixtures previously resolved via `results[0]` verified against the shared matcher.
 3. Long-tail gate — no review prose triggers R2; existing prose skips; daily budget enforced.
 4. Synthesis validator — fabricated URL without matching source is dropped; >25-word non-CC quote rejected; valid fixture passes end-to-end into `album_narrative` row (mock BQ client).
 5. Gatefold page — route renders with/without golden narrative row; unowned three-tier fallback; crate→gatefold swap updates URL via `pushState` and does not interrupt `activeAudio`; popstate back/forward re-swap; crate state (filters, sort, dig results, scroll) intact after return; direct deep-link load renders the full page.
