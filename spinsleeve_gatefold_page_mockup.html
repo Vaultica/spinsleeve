@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="en">
+<!--
+  APP-20 Design Mockup (static, no backend): FULL-PAGE GATEFOLD (/album/<album_id>)
+  Companion to APP_20_NARRATIVE_ENRICHMENT_SPEC.md section 3.2 (page migration).
+  Shows the modal-replacement layout: two-column desktop, sticky section index,
+  in-app back button. Static; open directly in a browser.
+-->
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SpinSleeve — APP-20 Full-Page Gatefold Mockup</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<style>
+  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+</style>
+</head>
+<body class="bg-gray-950 text-gray-300">
+
+<!-- Top bar: Back button + crate context -->
+<div class="sticky top-0 z-30 bg-gray-950/95 backdrop-blur border-b border-gray-800">
+  <div class="max-w-6xl mx-auto px-6 h-14 flex items-center justify-between">
+    <a href="#" class="flex items-center gap-2 text-sm text-gray-400 hover:text-white transition">
+      <span class="w-7 h-7 rounded-full bg-gray-900 border border-gray-700 flex items-center justify-center">←</span>
+      <span>Back to Crate <span class="text-gray-600 mono text-[11px]">(Library Explorer · Heavy Rotation)</span></span>
+    </a>
+    <span class="mono text-[10px] uppercase tracking-widest text-gray-600 hidden sm:block">SpinSleeve · Archival Liner Notes</span>
+  </div>
+</div>
+
+<div class="max-w-6xl mx-auto px-6 py-8 relative">
+
+  <!-- Two-column page -->
+  <div class="grid grid-cols-1 lg:grid-cols-[320px_1fr] gap-10 items-start">
+
+    <!-- ============ LEFT: sticky artifact rail ============ -->
+    <div class="lg:sticky lg:top-20 space-y-4">
+      <div class="bg-gray-900 border border-gray-800 rounded-xl p-5">
+        <img src="https://placehold.co/300x300/1a1a1a/2dd4a0?text=Album+Artwork" alt="Album artwork"
+             class="w-full rounded-lg shadow-2xl border border-gray-800">
+        <h1 class="text-2xl font-black text-white leading-tight mt-4">Doll Creature</h1>
+        <p class="text-sm font-semibold text-emerald-400 mt-0.5">Max Eastley &amp; David Toop</p>
+        <p class="mono text-[10px] text-gray-500 mt-1">Paradise of Recordings · 2012 · 8 tracks</p>
+
+        <!-- Virtual platter + 30s needle-drop (APP-08 player, page-native) -->
+        <div class="mt-4 flex items-center gap-3 bg-gray-950/70 border border-gray-800 rounded-lg p-3">
+          <div class="w-12 h-12 rounded-full bg-gradient-to-br from-gray-800 to-gray-950 border-2 border-gray-700 flex items-center justify-center shrink-0">
+            <div class="w-3 h-3 rounded-full bg-emerald-500/80"></div>
+          </div>
+          <div class="flex-1 min-w-0">
+            <p class="mono text-[10px] text-gray-500 truncate">30-Second Needle-Drop</p>
+            <div class="h-1.5 bg-gray-800 rounded-full mt-1.5 overflow-hidden"><div class="h-full bg-[#1DB954] w-1/3"></div></div>
+          </div>
+          <button class="w-8 h-8 rounded-full bg-emerald-600 hover:bg-emerald-500 text-white flex items-center justify-center text-sm">▶</button>
+        </div>
+
+        <!-- Score badges (existing chips) -->
+        <div class="flex flex-wrap gap-2 mt-4">
+          <span class="mono text-[10px] px-2 py-0.5 rounded bg-gray-800 text-gray-300 border border-gray-700">Discogs 4.1/5</span>
+          <span class="mono text-[10px] px-2 py-0.5 rounded bg-gray-800 text-gray-300 border border-gray-700">TADB 78/100</span>
+        </div>
+
+        <!-- External deep links -->
+        <div class="flex gap-2 mt-3">
+          <a href="#" class="flex-1 text-center mono text-[10px] uppercase px-2 py-1.5 rounded bg-[#1DB954]/10 text-[#1DB954] border border-[#1DB954]/30 hover:bg-[#1DB954]/20">Spotify ↗</a>
+          <a href="#" class="flex-1 text-center mono text-[10px] uppercase px-2 py-1.5 rounded bg-gray-800 text-gray-400 border border-gray-700 hover:text-white">Apple ↗</a>
+        </div>
+      </div>
+    </div>
+
+    <!-- ============ RIGHT: liner notes column ============ -->
+    <div class="space-y-6 text-xs leading-relaxed">
+
+      <!-- Narrative (APP-20 §3.1 contract, now page-native) -->
+      <section id="section-narrative">
+        <h4 class="text-[10px] font-mono uppercase tracking-wider text-gray-400 font-bold mb-2">Album Narrative &amp; Critical Reception</h4>
+
+        <blockquote class="border-l-2 border-emerald-500/60 pl-3 my-3">
+          <p class="italic text-base text-gray-200 leading-snug">“Criminally long out of print — both men's first recording together since 1994’s Buried Dreams.”</p>
+          <cite class="not-italic mono text-[10px] text-gray-500 mt-1 block">— CritiqueBrainz</cite>
+        </blockquote>
+
+        <h5 class="mono text-[10px] uppercase tracking-wider text-emerald-400/80 font-bold mb-1 mt-4">The Story</h5>
+        <p class="text-xs text-gray-300">Recorded in a single weekend session, <em>Doll Creature</em> reunites two pioneers of improvised sound art whose 1975 collaboration <em>New and Rediscovered Musical Instruments</em> remains a touchstone of the genre. Two decades of silence dissolve into sparse, patient duets for hydrophone, bowed metal, and processed flute — music that behaves like weather rather than performance.</p>
+
+        <h5 class="mono text-[10px] uppercase tracking-wider text-emerald-400/80 font-bold mb-1 mt-4">The Sound</h5>
+        <p class="text-xs text-gray-300">Deep-listening ambient improvisation — field recordings bending toward chamber minimalism, all negative space and resonance.</p>
+        <div class="flex flex-wrap items-center gap-1.5 my-2">
+          <span class="mono text-[9px] uppercase px-2 py-0.5 rounded-full bg-gray-800 text-gray-400 border border-gray-700">Ambient</span>
+          <span class="mono text-[9px] uppercase px-2 py-0.5 rounded-full bg-gray-800 text-gray-400 border border-gray-700">Experimental</span>
+          <span class="mono text-[9px] uppercase px-2 py-0.5 rounded-full bg-gray-800 text-gray-400 border border-gray-700">Hypnagogic</span>
+          <span class="mono text-[9px] uppercase px-2 py-0.5 rounded-full bg-gray-800 text-gray-400 border border-gray-700">Late Night</span>
+        </div>
+      </section>
+
+      <!-- Critical Reception panel (sticky-index target) -->
+      <section id="section-reception" class="bg-gray-800/40 rounded-lg border border-gray-800 p-4">
+        <h4 class="text-[10px] font-mono uppercase tracking-wider text-gray-400 font-bold mb-2">Critical Reception</h4>
+        <div class="flex flex-wrap items-center gap-2 mb-3">
+          <span class="mono text-[10px] px-2 py-0.5 rounded bg-emerald-900/60 text-emerald-300 border border-emerald-700/60 font-bold">The Quietus ★★★★☆</span>
+          <span class="mono text-[10px] px-2 py-0.5 rounded bg-gray-800 text-gray-300 border border-gray-700">Discogs 4.1/5</span>
+          <span class="mono text-[10px] px-2 py-0.5 rounded bg-gray-800 text-gray-300 border border-gray-700">TADB 78/100</span>
+        </div>
+        <ul class="space-y-1.5">
+          <li class="flex items-start gap-2 text-[11px] text-gray-400">
+            <span class="text-emerald-400 mt-0.5">▸</span>
+            <span class="flex-1">“A masterclass in restraint — every sound earns its place.” <a href="#" class="mono text-[10px] text-gray-600 hover:text-emerald-400">— The Quietus ↗</a></span>
+          </li>
+          <li class="flex items-start gap-2 text-[11px] text-gray-400">
+            <span class="text-emerald-400 mt-0.5">▸</span>
+            <span class="flex-1">“Eastley's hydrophones and Toop's electronics converse like old friends.” <a href="#" class="mono text-[10px] text-gray-600 hover:text-emerald-400">— PopMatters ↗</a></span>
+          </li>
+          <li class="flex items-start gap-2 text-[11px] text-gray-400">
+            <span class="text-emerald-400 mt-0.5">▸</span>
+            <span class="flex-1">“Music that asks you to slow down to its own pulse.” <a href="#" class="mono text-[10px] text-gray-600 hover:text-emerald-400">— Dusted ↗</a></span>
+          </li>
+        </ul>
+        <p class="italic text-[11px] text-gray-500 mt-3">Now considered a cult classic of the UK lower-case scene following its 2012 reissue.</p>
+      </section>
+
+      <!-- Tracklisting (APP-01, unchanged content, page-native section) -->
+      <section id="section-tracklist" class="pt-2">
+        <h4 class="text-[10px] font-mono uppercase tracking-wider text-gray-400 font-bold mb-2 flex items-center justify-between">
+          <span>12" Gatefold Tracklisting &amp; Side Splits</span>
+          <span class="text-emerald-400 font-mono">8 tracks</span>
+        </h4>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div class="bg-gray-900/60 border border-gray-800 rounded-lg p-3">
+            <p class="mono text-[10px] text-emerald-400 font-bold mb-1">SIDE A</p>
+            <ol class="space-y-1 text-[11px] text-gray-400 list-decimal list-inside"><li>Doll Creature</li><li>Buried Dreams</li><li>Hydrophone Nocturne</li><li>Slow Weather</li></ol>
+          </div>
+          <div class="bg-gray-900/60 border border-gray-800 rounded-lg p-3">
+            <p class="mono text-[10px] text-emerald-400 font-bold mb-1">SIDE B</p>
+            <ol class="space-y-1 text-[11px] text-gray-400 list-decimal list-inside"><li>Metal Flute</li><li>Resonance Study</li><li>Two Decades</li><li>Creature Comfort</li></ol>
+          </div>
+        </div>
+      </section>
+
+      <!-- Personnel (APP-16, unchanged) -->
+      <section id="section-personnel">
+        <h4 class="text-[10px] font-mono uppercase tracking-wider text-gray-400 font-bold mb-2">Production &amp; Personnel Credits</h4>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-[11px] text-gray-400">
+          <span>Max Eastley — hydrophone, bowed metal</span><span>David Toop — electronics, flute</span>
+          <span>Engineered by Philip Begg</span><span>Design by Collective</span>
+        </div>
+      </section>
+
+      <!-- Provenance footer -->
+      <section id="section-provenance" class="pt-2 border-t border-gray-800/60">
+        <p class="mono text-[9px] text-gray-600 mt-2">
+          Compiled from
+          <a href="#" class="underline decoration-dotted hover:text-emerald-400">Wikipedia</a> ·
+          <a href="#" class="underline decoration-dotted hover:text-emerald-400">CritiqueBrainz</a> ·
+          <a href="#" class="underline decoration-dotted hover:text-emerald-400">Last.fm</a> ·
+          <a href="#" class="underline decoration-dotted hover:text-emerald-400">TheAudioDB</a>
+        </p>
+      </section>
+    </div>
+  </div>
+
+  <!-- Sticky section index (successor of the modal's floating anchor rail) -->
+  <div class="absolute right-3 top-1/2 -translate-y-1/2 hidden xl:flex flex-col gap-2 bg-gray-900/90 border border-gray-800 p-1.5 rounded-full shadow-2xl backdrop-blur z-20">
+    <a href="#section-narrative" title="Narrative" class="w-8 h-8 rounded-full hover:bg-gray-800 text-gray-400 hover:text-white flex items-center justify-center text-xs">📖</a>
+    <a href="#section-reception" title="Critical Reception" class="w-8 h-8 rounded-full hover:bg-gray-800 text-gray-400 hover:text-white flex items-center justify-center text-xs">⭐</a>
+    <a href="#section-tracklist" title="Tracklisting" class="w-8 h-8 rounded-full hover:bg-gray-800 text-gray-400 hover:text-white flex items-center justify-center text-xs">🎵</a>
+    <a href="#section-personnel" title="Personnel" class="w-8 h-8 rounded-full hover:bg-gray-800 text-gray-400 hover:text-white flex items-center justify-center text-xs">📄</a>
+  </div>
+</div>
+
+<div class="max-w-6xl mx-auto px-6 pb-10">
+  <p class="mono text-[10px] text-gray-600">
+    Full-page gatefold (§3.2): real URL <span class="text-gray-400">/album/&lt;id&gt;</span>, native browser back + in-app "Back to Crate" restoring filters/sort/scroll. Left rail sticky; section index replaces the modal anchor rail. Modal markup/JS deleted after cutover.
+  </p>
+</div>
+
+</body>
+</html>

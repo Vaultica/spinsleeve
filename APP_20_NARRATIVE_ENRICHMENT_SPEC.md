@@ -140,9 +140,62 @@ spec: `spinsleeve_gatefold_narrative_mockup.html`.
   (no new modal; expands in place, consistent with gatefold interaction patterns).
 - Mobile: reception entries stack; the anchor rail is already `hidden lg:flex` and unchanged.
 
+### 3.2 Full-Page Gatefold Migration (`/album/<album_id>`)
+
+**Decision (user-approved on PR #17): the modal is replaced outright.** The gatefold stops
+being an in-page `<div>` modal and becomes a real, deep-linkable album page. This ends the
+pattern of bolting every new metadata surface (APP-01, APP-16, APP-19B, APP-20) onto a cramped
+three-times-duplicated modal.
+
+* **Route & layers (strict invariants):**
+  - New blueprint `src/report_v2/routes/album.py`: `GET /album/<album_id>` + `/beta/album/<album_id>`
+    alias (same dual-registration pattern as existing crate routes). Renders `templates/album.html`.
+  - Data assembly in `src/report_v2/services/album.py`: golden `album_narrative` +
+    `album_enriched_metadata` joins on `canonical_album_key`, per-user overlay (plays, saved
+    state, inscriptions) filtered by `user_id`, preview/tracklist reuse of existing services.
+    Route handles HTTP only.
+  - Authentication follows the app-wide session model (no public unauthenticated album pages;
+    `BRAND-01` landing page remains the public surface).
+* **Modal cutover (replace, not bridge):**
+  - `openGatefold(album)` is re-implemented as a thin wrapper: `location.assign('/album/' + album.album_id)`
+    — all existing call sites (crate cards, digger spotlights, pals grids) keep working unchanged
+    during migration.
+  - After cutover: delete the gatefold modal markup, modal JS (cover/score/tracklist DOM plumbing),
+    and mobile compact header block from `explorer.html`, `pals.html`, `recommend.html`.
+    Hover-preview cards are untouched.
+  - The §3.1 layout contract (hero pull-quote, Story/Sound, reception panel, provenance footer)
+    transfers to the page verbatim.
+* **Shared partials (dedupe 3 templates):**
+  - Extract gatefold sections into `src/report_v2/templates/partials/gatefold/`:
+    `hero.html` (cover, title, artist, platter/player, score badges, Spotify/Apple links),
+    `narrative.html` (pull-quote, Story, Sound + tag strip), `reception.html` (panel per §3.1),
+    `tracklist.html` (APP-01 side splits), `personnel.html`, `provenance.html`.
+  - The album page composes these partials; templates import only what they still need.
+* **Page layout:**
+  - Desktop two-column: left sticky rail — artwork, virtual platter + 30s needle-drop player,
+    score badges, external deep links; right column — narrative sections, critical reception,
+    legacy, tracklisting, personnel, provenance, and room for future surfaces (related albums
+    via Crate Digger hooks, APP-11 inscriptions).
+  - Sticky section index (successor of the floating anchor rail) along the right edge; identical
+    anchor targets (modal-scoped ids renamed to page-scoped `#section-*` ids).
+  - Mobile: single column; section index hidden (same `hidden lg:flex` behaviour as today).
+* **Back button & crate state restoration:**
+  - In-app `← Back to Crate` button in the page header; target = originating crate view stored
+    in `sessionStorage` (`gatefold_return_state`: view, filters, sort, scroll offset) on every
+    navigation. Browser back works natively (real navigation); the in-app button restores
+    scroll + filter state so the collector lands where they left the crate.
+  - Direct/deep-link arrivals default to `← Back to Explorer`.
+* **Performance & cost:**
+  - Zero-latency target preserved: golden tables are global (no per-user scans); Datastore
+    caches reused; `maximum_bytes_billed` on any ad-hoc query; APP-19B three-tier gatefold
+    support for unowned/discovery albums with the same fallback chain (§8).
+  - Per-album `<title>` / meta description for shareable links (authenticated audience only).
+* **Rollout:** Phase 4 in §12 — page behind `?gatefold_page=1` opt-in flag → cutover default →
+  modal deletion commit. Feature-suffixed validation before sign-off per guardrails.
+
 **Data plumbing:** all of the above is served from the golden `album_narrative` row joined in
-`src/report_v2/services/catalog.py` (§4); the JS that populates `openGatefold()` receives the
-structured object once and templates render chips/sections client-side — no additional fetches.
+`src/report_v2/services/catalog.py` / `services/album.py` (§4); the page template receives the
+structured object server-side — no additional client fetches beyond preview/tracklist reuse.
 
 Serving rules:
 
@@ -287,8 +340,11 @@ Assume ~200 albums/day in enrichment backlog, ~10k album catalog:
 | `src/pipeline_v2/narrative.py` | **New** — LLM synthesis job, validation, `album_narrative` writer |
 | `src/pipeline_v2/ratelimit.py` | **New** — shared token bucket + backoff helper for fetchers |
 | `src/report_v2/services/catalog.py` | Join `album_narrative` into gatefold payload builders |
-| `src/report_v2/templates/explorer.html`, `pals.html`, `recommend.html` | Restructured narrative block per §3.1 (hero pull-quote, Story/Sound sections, reception panel, provenance footer, anchor retarget, semantic-tag parity) |
+| `src/report_v2/templates/explorer.html`, `pals.html`, `recommend.html` | §3.1 narrative layout during transition; after cutover: gatefold modal markup + JS removed, `openGatefold()` becomes a page link |
+| `src/report_v2/routes/album.py`, `src/report_v2/services/album.py`, `src/report_v2/templates/album.html` | **New** — full-page gatefold route + data assembly + page template (§3.2) |
+| `src/report_v2/templates/partials/gatefold/*.html` | **New** — shared gatefold section partials (hero, narrative, reception, tracklist, personnel, provenance) |
 | `spinsleeve_gatefold_narrative_mockup.html` | **New** — standalone static design mockup (Tailwind CDN, two sample albums: rich long-tail + sparse fallback) mirroring the live gatefold classes |
+| `spinsleeve_gatefold_page_mockup.html` | **New** — static full-page gatefold mockup (two-column layout, back button, sticky section index) |
 | `tests/` | Unit tests (all HTTP mocked) per §11 |
 
 ---
@@ -299,8 +355,9 @@ Assume ~200 albums/day in enrichment backlog, ~10k album catalog:
 2. Each new collector — fixture JSON → typed dict; 429/timeout → `{}` (never raises).
 3. Long-tail gate — no review prose triggers R2; existing prose skips; daily budget enforced.
 4. Synthesis validator — fabricated URL without matching source is dropped; >25-word non-CC quote rejected; valid fixture passes end-to-end into `album_narrative` row (mock BQ client).
-5. Template rendering — narrative sections render/hide correctly; source chips link correctly.
-6. Guardrail compliance — no writes to production tables in tests (feature-suffixed fixtures only).
+5. Gatefold page — route renders with/without golden narrative row; unowned three-tier fallback; `openGatefold` wrapper navigates; crate state (filters, sort, scroll) saved on navigation and restored on back.
+6. Template rendering — narrative sections render/hide correctly; source chips link correctly; shared partials render identically on the page.
+7. Guardrail compliance — no writes to production tables in tests (feature-suffixed fixtures only).
 
 ---
 
@@ -310,7 +367,8 @@ Assume ~200 albums/day in enrichment backlog, ~10k album catalog:
 2. **Phase 2:** Last.fm + TheAudioDB collectors; narrative synthesis job; gatefold UI sections.
 3. **Phase 3:** Long-tail web review fetch (choose provider in open questions), budgeted.
 4. **Backfill:** nightly job order = heavy-rotation albums → owned albums → unowned; feature-suffixed tables until sign-off, then promote per `APP-16` pattern.
-5. Explicit human sign-off required before any BigQuery DDL/DML or live deployment (guardrails §1).
+5. **Phase 4 — Gatefold page cutover (§3.2):** ship `/album/<album_id>` behind `?gatefold_page=1` → validate narrative/reception rendering + crate state restoration → flip default → delete modal markup/JS from the three crate templates.
+6. Explicit human sign-off required before any BigQuery DDL/DML or live deployment (guardrails §1).
 
 ---
 
