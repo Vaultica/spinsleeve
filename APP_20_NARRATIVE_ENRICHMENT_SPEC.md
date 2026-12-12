@@ -179,12 +179,27 @@ three-times-duplicated modal.
   - Sticky section index (successor of the floating anchor rail) along the right edge; identical
     anchor targets (modal-scoped ids renamed to page-scoped `#section-*` ids).
   - Mobile: single column; section index hidden (same `hidden lg:flex` behaviour as today).
-* **Back button & crate state restoration:**
-  - In-app `← Back to Crate` button in the page header; target = originating crate view stored
-    in `sessionStorage` (`gatefold_return_state`: view, filters, sort, scroll offset) on every
-    navigation. Browser back works natively (real navigation); the in-app button restores
-    scroll + filter state so the collector lands where they left the crate.
-  - Direct/deep-link arrivals default to `← Back to Explorer`.
+* **Navigation model — soft navigation over a fully server-rendered page (user-approved):**
+  - The page MUST be fully server-renderable at `GET /album/<album_id>` (deep links, refresh,
+    no-JS fallback all land here). This is the baseline and the link-sharing mechanism:
+    album URLs are real, copy-pasteable, and shareable.
+  - On crate→gatefold clicks, the client fetches the server-rendered gatefold (same shared
+    partials, standalone fragment) and swaps it into a container, updating the URL via
+    `history.pushState`. The crate page never unloads.
+  - **Hard requirement — zero audio interruption:** the page-level `activeAudio` element
+    (APP-08 30s needle-drop) is untouched by the swap; playback continues exactly as it does
+    with today's modal (`currentHoverKey` continuity preserved).
+  - **Hard requirement — lossless crate state:** filters, sort, view scope, digger results
+    (`currentCandidateAlbums`), and scroll position are never destroyed by navigation. Back
+    (browser back via `popstate`, forward re-swap, or the in-app `← Back to Crate` button)
+    restores the exact crate state — same filters applied, same dig results rendered — with a
+    post-return hook to refresh visible card badges (owned/played) if the gatefold mutated them.
+  - `history.state` carries the minimal swap context (`{gatefold: album_id}`) so back/forward
+    re-swap deterministically; the crate grid snapshot stays in the live DOM.
+  - The in-app `← Back to Crate` button and deep-link arrivals default to `← Back to Explorer`;
+    deep-link loads bootstrap the full page (no swap layer needed).
+  - Edge handling: single history level per crate⇄gatefold pair (no double-push); `pageshow`
+    bfcache restores identically; virtual pageview emitted on each swap for analytics.
 * **Performance & cost:**
   - Zero-latency target preserved: golden tables are global (no per-user scans); Datastore
     caches reused; `maximum_bytes_billed` on any ad-hoc query; APP-19B three-tier gatefold
@@ -340,7 +355,7 @@ Assume ~200 albums/day in enrichment backlog, ~10k album catalog:
 | `src/pipeline_v2/narrative.py` | **New** — LLM synthesis job, validation, `album_narrative` writer |
 | `src/pipeline_v2/ratelimit.py` | **New** — shared token bucket + backoff helper for fetchers |
 | `src/report_v2/services/catalog.py` | Join `album_narrative` into gatefold payload builders |
-| `src/report_v2/templates/explorer.html`, `pals.html`, `recommend.html` | §3.1 narrative layout during transition; after cutover: gatefold modal markup + JS removed, `openGatefold()` becomes a page link |
+| `src/report_v2/templates/explorer.html`, `pals.html`, `recommend.html` | §3.1 narrative layout during transition; after cutover: gatefold modal markup + JS removed, `openGatefold()` becomes a fetch-swap + `pushState` navigation (§3.2) |
 | `src/report_v2/routes/album.py`, `src/report_v2/services/album.py`, `src/report_v2/templates/album.html` | **New** — full-page gatefold route + data assembly + page template (§3.2) |
 | `src/report_v2/templates/partials/gatefold/*.html` | **New** — shared gatefold section partials (hero, narrative, reception, tracklist, personnel, provenance) |
 | `spinsleeve_gatefold_narrative_mockup.html` | **New** — standalone static design mockup (Tailwind CDN, two sample albums: rich long-tail + sparse fallback) mirroring the live gatefold classes |
@@ -355,7 +370,7 @@ Assume ~200 albums/day in enrichment backlog, ~10k album catalog:
 2. Each new collector — fixture JSON → typed dict; 429/timeout → `{}` (never raises).
 3. Long-tail gate — no review prose triggers R2; existing prose skips; daily budget enforced.
 4. Synthesis validator — fabricated URL without matching source is dropped; >25-word non-CC quote rejected; valid fixture passes end-to-end into `album_narrative` row (mock BQ client).
-5. Gatefold page — route renders with/without golden narrative row; unowned three-tier fallback; `openGatefold` wrapper navigates; crate state (filters, sort, scroll) saved on navigation and restored on back.
+5. Gatefold page — route renders with/without golden narrative row; unowned three-tier fallback; crate→gatefold swap updates URL via `pushState` and does not interrupt `activeAudio`; popstate back/forward re-swap; crate state (filters, sort, dig results, scroll) intact after return; direct deep-link load renders the full page.
 6. Template rendering — narrative sections render/hide correctly; source chips link correctly; shared partials render identically on the page.
 7. Guardrail compliance — no writes to production tables in tests (feature-suffixed fixtures only).
 
