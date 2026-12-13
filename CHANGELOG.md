@@ -73,7 +73,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 * **Why:**
   - Monolithic builds re-downloaded and compiled heavy PyTorch and transformer weights on every submission, frequently hitting Cloud Build's default 600s timeout and blocking continuous deployment.
 * **How:**
-  - Created `src/base/Dockerfile`, updated root `cloudbuild.yaml` with pre-built base image steps and variable escaping, authored `CLOUD_BUILD_OPTIMIZATION_SPEC.md`, and validated builds.
+  - Created `src/base/Dockerfile`, updated root `cloudbuild.yaml` with pre-built base image steps and variable escaping, authored `design/CLOUD_BUILD_OPTIMIZATION_SPEC.md`, and validated builds.
 
 ---
 
@@ -126,8 +126,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   - **Observability & Diagnostics:**
     - Added structured `INFO` logging per vibe search outcome tracking execution latency across cache hits, LLM successes, and heuristic fallbacks.
     - Included provider response body in LLM HTTP error diagnostics.
-  - **Documentation & Testing (`APP_19B_DISCOVERY_SPEC.md`, `tests/`):**
-    - Authored comprehensive `APP_19B_DISCOVERY_SPEC.md` detailing Vibe Discovery mechanics, catalog grounding, speculative pre-warm, and job records.
+  - **Documentation & Testing (`design/APP_19B_DISCOVERY_SPEC.md`, `tests/`):**
+    - Authored comprehensive `design/APP_19B_DISCOVERY_SPEC.md` detailing Vibe Discovery mechanics, catalog grounding, speculative pre-warm, and job records.
     - Added 20-prompt manual test kit and mechanics to `UI_TESTING_RUNBOOK.md`.
     - Verified 169/169 unit tests passing successfully.
 * **Why:**

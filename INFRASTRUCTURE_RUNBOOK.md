@@ -262,7 +262,7 @@ Serves all live production traffic for `https://spinsleeve.cc` (as well as `/bet
 ```bash
 # Build production multi-tenant container image
 # (builds BOTH spotify-dashboard-v2 and spotify-v2-pipeline with Docker layer caching,
-#  asynchronously; see CLOUD_BUILD_OPTIMIZATION_SPEC.md)
+#  asynchronously; see design/CLOUD_BUILD_OPTIMIZATION_SPEC.md)
   gcloud builds submit --config=cloudbuild.yaml . --async
 
 # One-time (and whenever src/base or core ML dependencies change): rebuild the
@@ -374,7 +374,7 @@ Loops through all approved friends in Datastore, refreshes their individual toke
 ```bash
 # Build multi-tenant pipeline container (includes both sync.py and enrich.py)
 # (builds BOTH spotify-v2-pipeline and spotify-dashboard-v2 with Docker layer caching,
-#  asynchronously; see CLOUD_BUILD_OPTIMIZATION_SPEC.md)
+#  asynchronously; see design/CLOUD_BUILD_OPTIMIZATION_SPEC.md)
   gcloud builds submit --config=cloudbuild.yaml . --async
 
 # Deploy a specific image version instead of :latest if rollback is needed
