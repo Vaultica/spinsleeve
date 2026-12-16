@@ -172,6 +172,125 @@ def normalize_query(query: str) -> str:
     return q
 
 
+# --- APP-26A: negation-aware exclusion handling (query side only) -----------------
+# Instruments/genres a listener can ask to EXCLUDE. Singular stems; prefix matching
+# with a word boundary at hit time ("guitar" matches "guitars", "guitarist").
+EXCLUSION_VOCAB = {
+    # instruments (mirrors extract_query_intent + common plural/derived stems)
+    "guitar", "acoustic guitar", "electric guitar", "bass", "drum", "piano",
+    "trumpet", "sax", "saxophone", "synth", "synthesizer", "modular", "strings",
+    "cello", "violin", "flute", "organ", "harmonica", "banjo", "mandolin",
+    "pedal steel", "harp", "accordion", "vocal", "vocalist", "singer", "screaming",
+    "fuzz", "brass", "woodwind", "percussion", "turntable",
+    # genres/scene words that make sense as exclusions
+    "screamo", "metal", "punk", "country", "polka", "edm", "techno", "trance",
+    "reggaeton", "electronic",
+}
+
+# Trigger phrases that introduce an exclusion clause (spec: without X / with no X /
+# with zero X / minus X / free of X / no X / X-free over 1-3 token terms). Group 1 =
+# optional modifier words, group 2 = the head term.
+_EXCL_TRIGGERS = r"(?:without|with\s+no|with\s+zero|minus|free\s+of|no)"
+_EXCL_SCAN = [
+    # 'without guitars', 'with no vocals', 'minus drums', 'no synth' ...
+    (rf"\b{_EXCL_TRIGGERS}\s+((?:[a-z]+\s+){{0,2}})([a-z]+)\b", True),
+    # 'guitar-free', 'acoustic guitar-free' — strip only '<head>-free': the modifier
+    # words belong to the positive clause ('driving drum-free' keeps 'driving').
+    (r"\b((?:[a-z]+\s+){0,2})([a-z]+)-free\b", False),
+]
+
+
+def _singularize(term: str) -> str:
+    if len(term) > 3 and term.endswith("s") and not term.endswith("ss"):
+        return term[:-1]
+    return term
+
+
+def _vocab_hit(candidate: str) -> Optional[str]:
+    """Returns the canonical singular vocab stem for a candidate term, else None.
+
+    Resolution order: last word (so 'heavy guitars' -> 'guitar'), its singular,
+    then the full candidate (multiword vocab entries like 'pedal steel')."""
+    cand = " ".join(candidate.split())
+    if not cand:
+        return None
+    tail = cand.split()[-1]
+    for attempt in (tail, _singularize(tail), cand, _singularize(cand)):
+        if attempt in EXCLUSION_VOCAB:
+            return attempt
+    return None
+
+
+def _scan_exclusions(q: str) -> List[Tuple[str, str]]:
+    """Scans a lowercase query for exclusion clauses.
+
+    Returns (span, stem) pairs: span is the exact substring to strip from the
+    embedded text, stem is the canonical vocab term used for the lexical penalty.
+    A captured term only counts when it resolves against EXCLUSION_VOCAB, so
+    'no idea' / 'nothing else' never trigger."""
+    out: List[Tuple[str, str]] = []
+    seen_spans = set()
+    for pat, strip_full in _EXCL_SCAN:
+        for m in re.finditer(pat, q):
+            modifier, head = m.group(1), m.group(2)
+            stem = _vocab_hit(f"{modifier}{head}")
+            if not stem:
+                continue
+            if strip_full:
+                span = m.group(0)
+            else:
+                span = q[m.start(2):m.end()]  # '<head>-free' only
+            if span not in seen_spans:
+                seen_spans.add(span)
+                out.append((span, stem))
+    return out
+
+
+def detect_exclusions(query: str) -> List[str]:
+    """APP-26A: extracts instrument/genre terms the listener wants EXCLUDED.
+
+    Recognizes 'without X', 'with no X', 'with zero X', 'minus X', 'free of X',
+    'no X' and 'X-free' over 1-3 token terms from EXCLUSION_VOCAB only, so
+    negation words in other roles ('no idea', 'nothing else') never trigger.
+    Returns canonical singular stems, in query order, deduplicated.
+    """
+    q = normalize_query(query or "").lower()
+    if not re.search(r"\b(?:without|no|minus|zero|free)\b|-free", q):
+        return []
+    terms: List[str] = []
+    for _, stem in _scan_exclusions(q):
+        if stem not in terms:
+            terms.append(stem)
+    return terms
+
+
+def _exclusion_spans(query: str) -> List[str]:
+    """APP-26A: the raw exclusion clause substrings ('without guitars') to strip
+    from the text sent to the embedder. Aligns with detect_exclusions()."""
+    q = normalize_query(query or "").lower()
+    return [span for span, _ in _scan_exclusions(q)]
+
+
+def exclusion_penalty_factor(excluded_terms: Optional[List[str]], doc_lower: str) -> Tuple[float, List[str]]:
+    """APP-26A: multiplicative penalty for candidates whose vibe document mentions
+    an excluded term: factor = 1 - LAMBDA*hits (hits capped at 2). Word-boundary
+    prefix match so 'guitar' hits 'guitars'/'guitarist' but 'bass' does not hit
+    'embassy'. Returns (factor, matched_terms)."""
+    lam = _EXCLUSION_LAMBDA
+    if not excluded_terms or lam <= 0.0 or not doc_lower:
+        return 1.0, []
+    hits = []
+    for term in excluded_terms:
+        if re.search(rf"\b{re.escape(term)}", doc_lower):
+            hits.append(term)
+    if not hits:
+        return 1.0, []
+    return max(0.0, 1.0 - lam * min(2, len(hits))), hits
+
+
+_EXCLUSION_LAMBDA = max(0.0, float(os.environ.get("VIBE_EXCLUSION_LAMBDA", "0.3")))
+
+
 def extract_query_intent(query: str, catalog: Optional[List[Dict[str, Any]]] = None) -> Dict[str, Any]:
     """Deconstructs user prompt into structured search criteria."""
     norm_q = normalize_query(query)
@@ -191,6 +310,7 @@ def extract_query_intent(query: str, catalog: Optional[List[Dict[str, Any]]] = N
         "artist": None,
         "moods": [],
         "excluded_moods": [],
+        "excluded_terms": detect_exclusions(query),  # APP-26A
         "clean_vibe_query": norm_q
     }
 
@@ -249,12 +369,16 @@ def extract_query_intent(query: str, catalog: Optional[List[Dict[str, Any]]] = N
             if mg not in intent["macro_genres"]:
                 intent["macro_genres"].append(mg)
 
-    # 7. Instruments
+    # 7. Instruments (APP-26A: excluded terms are never positive intent — asking for
+    # 'energetic without guitars' must not +Inst-boost guitar albums)
     instruments = ["trumpet", "saxophone", "sax", "piano", "guitar", "synthesizer", "synth",
                    "modular", "strings", "cello", "violin", "flute", "drums", "bass", "fuzz",
                    "acoustic guitar", "pedal steel", "organ"]
+    excluded_stems = set(intent["excluded_terms"])
     for inst in instruments:
         if re.search(rf'\b{re.escape(inst)}\b', q_lower):
+            if _singularize(inst) in excluded_stems or inst in excluded_stems:
+                continue
             intent["instruments"].append(inst)
 
     # 8. Artist Matching
@@ -279,6 +403,11 @@ def extract_query_intent(query: str, catalog: Optional[List[Dict[str, Any]]] = N
     clean_q = norm_q
     for pat in stopwords:
         clean_q = re.sub(pat, " ", clean_q, flags=re.IGNORECASE)
+    # APP-26A: strip the exclusion clause from the embedded text — 'energetic
+    # without guitars' embeds as 'energetic' (MiniLM lands negations NEAR the
+    # negated term, so the clause must never reach the encoder).
+    for span in _exclusion_spans(norm_q):
+        clean_q = re.sub(re.escape(span), " ", clean_q, flags=re.IGNORECASE)
     clean_q = re.sub(r'\s+', ' ', clean_q).strip()
 
     intent["clean_vibe_query"] = clean_q if clean_q else norm_q
@@ -560,6 +689,12 @@ def search_user_crate(
             boost += 0.08 * len(matched_insts)
             reasons.append(f"+Inst [{', '.join(matched_insts)}]")
 
+        # 10. APP-26A: lexical exclusion penalty — score × (1 − λ·hits) for candidates
+        # whose vibe document mentions a term the query asked to exclude.
+        excl_factor, excl_hits = exclusion_penalty_factor(intent.get("excluded_terms"), doc_lower)
+        if excl_hits:
+            reasons.append(f"-Excluded [{', '.join(excl_hits)}]")
+
         # 9. LLM Vibe Compiler Mood Alignment (APP-19 LLM upgrade)
         alb_moods = _album_mood_tokens(a)
         excluded_hits = _mood_overlap(alb_moods, intent.get("excluded_moods"))
@@ -571,7 +706,7 @@ def search_user_crate(
             boost += 0.12 * min(2, len(mood_hits))
             reasons.append(f"+Mood [{', '.join(mood_hits)}]")
 
-        final_score = max(0.01, min(0.99, base_sim + boost))
+        final_score = max(0.01, min(0.99, base_sim + boost)) * excl_factor
         a_result = dict(a)
         a_result["vibe_score"] = round(final_score, 3)
         a_result["vibe_reasons"] = reasons
@@ -624,7 +759,13 @@ def _search_universe(q_emb: "np.ndarray", intent: Dict[str, Any],
         if d_start and y and d_start <= y <= d_end:
             boost += 0.15
             reasons.append(f"+Era [{d_start}s]")
-        score = round(min(0.99, max(0.01, sim + boost)), 3)
+        score = min(0.99, max(0.01, sim + boost))
+        # APP-26A: exclusion penalty also applies beyond the crate
+        uni_doc = f"{a.get('macro_genre', '')} {a.get('family', '')} {a.get('artist_genres', '')} {a.get('derived_moods', '')}".lower()
+        excl_factor, excl_hits = exclusion_penalty_factor(intent.get("excluded_terms"), uni_doc)
+        if excl_hits:
+            reasons.append(f"-Excluded [{', '.join(excl_hits)}]")
+        score = round(score * excl_factor, 3)
         out.append({
             "origin": "beyond",
             "album_id": a.get("album_id", ""),
