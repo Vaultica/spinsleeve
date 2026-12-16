@@ -479,6 +479,18 @@ def get_album_embedding(canon_key: str) -> Optional[np.ndarray]:
     return _EMBEDDINGS_MATRIX[idx]
 
 
+def _album_vocab_fields(album: Dict[str, Any]) -> str:
+    """APP-28 Phase 1: style/genre vocabulary with cross-plane fallbacks.
+
+    Feature-table rows (production) carry `enriched_styles`/`album_genres`;
+    the eval snapshot carries raw `styles`/`artist_genres`. `album_genres` is
+    dead by construction (aliased from Spotify album genres, which Spotify
+    does not populate), so `artist_genres` is the real genre source."""
+    styles = str(album.get("enriched_styles") or album.get("styles") or "")
+    genres = str(album.get("album_genres") or album.get("artist_genres") or "")
+    return f"{styles} {genres}".strip()
+
+
 def _album_mood_tokens(album: Dict[str, Any]) -> List[str]:
     """Normalizes derived_moods / descriptive_tags (list or comma string) into lowercase tokens."""
     tokens: List[str] = []
@@ -560,14 +572,14 @@ def search_user_crate(
                 reasons.append(f"Vibe Match: {base_sim:.2f}")
             else:
                 # Text token overlap baseline for un-embedded records
-                text_corpus = f"{al_name} {ar_name} {a.get('macro_genre', '')} {a.get('album_genres', '')} {a.get('album_description', '')}".lower()
+                text_corpus = f"{al_name} {ar_name} {a.get('macro_genre', '')} {_album_vocab_fields(a)} {a.get('album_description', '')}".lower()
                 doc_tokens = set(re.findall(r'\b\w{3,}\b', text_corpus))
                 overlap = q_tokens.intersection(doc_tokens)
                 if q_tokens:
                     base_sim = 0.25 + (len(overlap) / len(q_tokens)) * 0.45
         else:
             # Lexical overlap
-            text_corpus = f"{al_name} {ar_name} {a.get('macro_genre', '')} {a.get('album_genres', '')} {a.get('album_description', '')}".lower()
+            text_corpus = f"{al_name} {ar_name} {a.get('macro_genre', '')} {_album_vocab_fields(a)} {a.get('album_description', '')}".lower()
             doc_tokens = set(re.findall(r'\b\w{3,}\b', text_corpus))
             overlap = q_tokens.intersection(doc_tokens)
             if q_tokens:
@@ -677,11 +689,10 @@ def search_user_crate(
             boost += 0.15
             reasons.append(f"+Genre [{alb_mg}]")
 
-        # 8. Instruments Overlap
+        # 8. Instruments Overlap (APP-28 Phase 1: vocab fields read with cross-plane fallbacks)
         doc_lower = (
             str(a.get("album_description", "")) + " " +
-            str(a.get("enriched_styles", "")) + " " +
-            str(a.get("album_genres", "")) + " " +
+            _album_vocab_fields(a) + " " +
             str(a.get("personnel", ""))
         ).lower()
         matched_insts = [inst for inst in intent["instruments"] if inst in doc_lower]

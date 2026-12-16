@@ -183,6 +183,11 @@ def fetch_and_cache_catalog(force: bool = False, user_id: str = "sergebou") -> L
             "release_year": str(row.get("release_year") or ""),
             "macro_genre": str(row.get("macro_genre") or "Other / Unclassified"),
             "styles": str(row.get("styles") or ""),
+            # APP-28 Phase 1: feature-table aliases so snapshots are shape-compatible
+            # with production rows (engine reads both, but evals should measure what prod sees)
+            "enriched_styles": str(row.get("styles") or ""),
+            "album_genres": str(row.get("artist_genres") or ""),
+            "album_label": str(row.get("label") or ""),
             "label": str(row.get("label") or ""),
             "derived_moods": [str(m) for m in moods if m],
             "descriptive_tags": [str(t) for t in tags if t],

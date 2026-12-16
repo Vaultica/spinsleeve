@@ -21,11 +21,76 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..",
 
 from services import vibe_search
 from services.vibe_search import (
+    _album_vocab_fields,
     detect_exclusions,
     extract_query_intent,
     exclusion_penalty_factor,
     search_user_crate,
 )
+
+
+class TestVocabAlignment(unittest.TestCase):
+    """APP-28 Phase 1: cross-plane field fallbacks (feature-table vs snapshot names)."""
+
+    def test_feature_table_shape(self):
+        row = {"enriched_styles": "krautrock, motorik", "album_genres": ""}
+        self.assertEqual(_album_vocab_fields(row), "krautrock, motorik")
+
+    def test_snapshot_shape(self):
+        row = {"styles": "", "artist_genres": "electronic, ambient"}
+        self.assertEqual(_album_vocab_fields(row), "electronic, ambient")
+
+    def test_album_genres_dead_source_falls_through(self):
+        # album_genres present but empty (Spotify quirk) -> artist_genres used
+        row = {"album_genres": "", "artist_genres": "jazz"}
+        self.assertEqual(_album_vocab_fields(row), "jazz")
+        # non-empty album_genres wins over artist_genres
+        row = {"album_genres": "jazz", "artist_genres": "electronic"}
+        self.assertEqual(_album_vocab_fields(row), "jazz")
+
+    def test_exclusion_penalty_sees_snapshot_vocab(self):
+        # the exact production failure: row with only snapshot-name vocab must be penalized
+        factor, hits = exclusion_penalty_factor(["electronic"], " ambient artist_genres: electronic ")
+        self.assertEqual(hits, ["electronic"])
+
+    def test_ranker_uses_snapshot_vocab_for_exclusion(self):
+        albums = [
+            {
+                "album_id": "alb_elec",
+                "album_name": "Synth Landscapes",
+                "album_artist_name": "Modular Works",
+                "macro_genre": "Ambient",
+                "artist_genres": "electronic, ambient",  # snapshot-name field only
+                "album_description": "Warm synthesizer drift for late nights.",
+                "album_plays": 3.0,
+                "album_plays_30d": 0.0,
+                "release_year": "2015",
+            },
+            {
+                "album_id": "alb_ac",
+                "album_name": "Front Porch Songs",
+                "album_artist_name": "Wood & Wire",
+                "macro_genre": "Folk / Country",
+                "artist_genres": "folk, acoustic",
+                "album_description": "Warm acoustic songs recorded live to tape.",
+                "album_plays": 3.0,
+                "album_plays_30d": 0.0,
+                "release_year": "2015",
+            },
+        ]
+        with patch.object(vibe_search, "_TRANSFORMER_MODEL", False), \
+             patch.object(vibe_search, "_EMBEDDINGS_MATRIX", None):
+            results, intent = search_user_crate(
+                "eval-user", "warm acoustic, no electronics", candidate_pool=albums)
+        crate = [r for r in results if r.get("origin") == "crate"]
+        by_name = {r["album_name"]: r for r in crate}
+        self.assertEqual(intent["excluded_terms"], ["electronic"])
+        self.assertIn("-Excluded [electronic]",
+                      by_name["Synth Landscapes"]["vibe_reasons"])
+        self.assertLess(
+            by_name["Synth Landscapes"]["vibe_score"],
+            by_name["Front Porch Songs"]["vibe_score"])
+
 
 
 class TestExclusionDetection(unittest.TestCase):
