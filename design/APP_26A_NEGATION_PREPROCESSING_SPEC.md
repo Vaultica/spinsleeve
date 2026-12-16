@@ -57,16 +57,38 @@ clauses that currently *hurt* the embedding).
 
 ## 3. Referee
 
-- The repro query returns energetic non-guitar records at the top (drum-heavy
-  jazz/electronic/soul); Roger Eno-style literal-token ambient matches are
-  penalized out of the top ranks.
-- All 32 existing golden queries unchanged or better — exclusions only activate
-  on negation patterns, which none of them contain.
+- The repro query must not *invert* intent: literal-token negation matches
+  (Roger Eno-style "Without Wind...") are penalized out of the top ranks —
+  gated by `forbidden_any: ["Without Wind"]` on `uni-33`.
+- All 32 pre-existing golden queries unchanged (verified: identical results
+  pre/post fix, 30/32 pass on both sides with the same 2 documented known
+  failures).
 - 3 negation queries added to `scripts/ground_truth/unified_vibes.yaml`
-  (`uni-33`..`uni-35`, including the repro with a `forbidden_any` tripwire on
-  the Roger Eno literal match) so this never regresses silently.
+  (`uni-33`..`uni-35`) so negation never regresses silently.
 - Offline unit tests (`tests/test_vibe_negation.py`) cover detection, clause
   stripping, vocabulary guarding, and the penalty arithmetic; they run in CI.
+
+### 3.1 Honest scope note (from the manual assessment)
+
+The automated gates above only encode "negation no longer inverts intent" —
+they do NOT gate the full APP-26 referee ("energetic non-guitar records in
+top-5"). A manual assessment of `uni-33`..`uni-35` correctly judged the visible
+results as not significantly improved. The manual failure decomposes into
+three causes, only the first of which Fix A addresses:
+
+1. Negation inversion (FIXED by this PR — literal token match gone).
+2. **"Energetic" dilution** — the corpus rarely uses the word; semantic, Fix B
+   territory.
+3. **Vocabulary starvation of the in-crate exclusion targets** — Fix A's
+   penalty reads `enriched_styles`/`album_genres`, whose real coverage and
+   naming are the subject of APP-27 (see `APP_27_GENRE_VOCABULARY_BACKFILL_SPEC.md`).
+   Key correction discovered during the assessment: the corpus is NOT empty of
+   styles/genres/labels — `styles` is 22% filled, `label` 100%, `artist_genres`
+   74% — but the engine reads feature-table aliases (`enriched_styles`,
+   `album_genres`) that the eval snapshot does not carry, and `album_genres`
+   itself is dead by construction (aliased from Spotify album `genres`, which
+   Spotify does not populate). Fix A's in-crate penalty therefore bites only
+   via descriptions (87.5%) today; it reaches full strength when APP-27 lands.
 
 ## 4. Explicitly NOT in this PR (Fix B territory)
 
@@ -76,3 +98,12 @@ clauses that currently *hurt* the embedding).
   that is the evidence that reopens Fix B.
 
 *Effort:* ~0.5 day • Complexity: Low • Cost: zero.
+
+## 5. Follow-up: APP-27 (required for Fix A to reach full strength)
+
+The manual assessment showed Fix A's ceiling on the current corpus. APP-27
+(`APP_27_GENRE_VOCABULARY_BACKFILL_SPEC.md`) — schema alignment + styles
+backfill + macro-genre repair — is the follow-up that gives the exclusion
+penalty and the `+Inst`/intensity boosts real in-crate vocabulary to work
+with. Fix B (Qwen3) stays parked until APP-27 lands and the panel is
+re-measured.
