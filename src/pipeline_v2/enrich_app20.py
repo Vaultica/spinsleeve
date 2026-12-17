@@ -196,12 +196,17 @@ def fetch_lastfm_album(artist: str, album: str, mbid: Optional[str] = None) -> D
         params.update({"artist": artist, "album": album})
     res = _get("https://ws.audioscrobbler.com/2.0/", params)
     al = (res or {}).get("album", {})
-    if isinstance(al, dict) and al:
-        data["lastfm_url"] = al.get("url")
-        wiki = (al.get("wiki", {}) or {}).get("content") or (al.get("wiki", {}) or {}).get("summary")
-        if wiki:
-            data["album_wiki"] = wiki[:4000]
-        tags = [t.get("name") for t in al.get("tags", {}).get("tag", []) if t.get("name")]
+    if not isinstance(al, dict) or not al:
+        return data  # API error payload ({"error": ..., "message": "..."} or empty)
+    data["lastfm_url"] = al.get("url")
+    wiki = al.get("wiki") or {}
+    if isinstance(wiki, dict):
+        wiki = wiki.get("content") or wiki.get("summary")
+    if isinstance(wiki, str) and wiki:
+        data["album_wiki"] = wiki[:4000]
+    tags_raw = (al.get("tags", {}) or {}).get("tag", [])
+    if isinstance(tags_raw, list):
+        tags = [t.get("name") for t in tags_raw if isinstance(t, dict) and t.get("name")]
         if tags:
             data["top_tags"] = ", ".join(tags[:10])
         stats = al.get("stats", {}) or {}

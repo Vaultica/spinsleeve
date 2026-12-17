@@ -12,7 +12,7 @@ logger = logging.getLogger("spinsleeve_v2")
 
 APP_VERSION = "v2.9.1"
 PROJECT_ID = os.environ.get("GCP_PROJECT", "secret-compass-181513")
-DATASET_V2 = "spotify_v2"
+DATASET_V2 = os.getenv("BQ_DATASET", "spotify_v2")
 PLAYBACK_HISTORY_TABLE = os.getenv("PLAYBACK_HISTORY_TABLE", f"{PROJECT_ID}.{DATASET_V2}.playback_history")
 ADMIN_USER_IDS = ["serbou", "sergebou", "vaultica", "zbzoe"]
 
