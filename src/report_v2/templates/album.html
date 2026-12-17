@@ -41,19 +41,22 @@
         <p class="mono text-[10px] text-gray-500 mt-1">{{ a.label or '' }}{% if a.label and a.release_year %} · {% endif %}{{ a.release_year or '' }}</p>
 
         <!-- SpinSleeve 30s needle-drop player -->
-        <div class="mt-4 flex items-center gap-3 bg-gray-950/70 border border-gray-800 rounded-lg p-3">
-          <div class="w-12 h-12 rounded-full bg-gradient-to-br from-gray-800 to-gray-950 border-2 border-gray-700 flex items-center justify-center shrink-0 {% if a.image_url %}overflow-hidden{% endif %}">
+        <div class="mt-4 bg-gray-950/70 border border-gray-800 rounded-lg p-4 flex flex-col items-center">
+          <div id="platter" class="relative w-36 h-36 rounded-full flex items-center justify-center shadow-2xl"
+               style="background: radial-gradient(circle, #1a1a1a 0%, #111 60%, #000 100%); box-shadow: inset 0 0 0 2px #222, inset 0 0 0 8px #1c1c1c, inset 0 0 0 16px #181818, inset 0 0 0 24px #141414, inset 0 0 0 32px #101010;">
             {% if a.image_url %}
-            <img src="{{ a.image_url }}" alt="" class="w-full h-full object-cover" id="platterImg" style="animation-duration: 3s; animation-play-state: paused;">
+            <img src="{{ a.image_url }}" alt="" id="platterImg" class="w-16 h-16 rounded-full object-cover border-2 border-gray-800">
             {% else %}
-            <div class="w-3 h-3 rounded-full bg-emerald-500/80"></div>
+            <div class="w-16 h-16 rounded-full bg-gray-900 border-2 border-gray-800 flex items-center justify-center">
+              <div class="w-4 h-4 rounded-full bg-emerald-500/80"></div>
+            </div>
             {% endif %}
           </div>
-          <div class="flex-1 min-w-0">
+          <div class="w-full mt-3">
             <p class="mono text-[10px] text-gray-500 truncate" id="needleTrack">30-Second Needle-Drop</p>
             <div class="h-1.5 bg-gray-800 rounded-full mt-1.5 overflow-hidden"><div id="needleProgress" class="h-full bg-[#1DB954] w-0"></div></div>
           </div>
-          <button id="needleBtn" onclick="toggleNeedle()" class="w-8 h-8 rounded-full bg-emerald-600 hover:bg-emerald-500 text-white flex items-center justify-center text-sm shrink-0">▶</button>
+          <button id="needleBtn" onclick="toggleNeedle()" class="mt-3 w-10 h-10 rounded-full bg-emerald-600 hover:bg-emerald-500 text-white flex items-center justify-center text-sm shrink-0">▶</button>
         </div>
         <audio id="needleAudio" preload="none"></audio>
 
@@ -194,7 +197,10 @@
   const needleBtn = document.getElementById('needleBtn');
   const needleProgress = document.getElementById('needleProgress');
   const needleTrack = document.getElementById('needleTrack');
-  const platterImg = document.getElementById('platterImg');
+  const platter = document.getElementById('platter');
+  const spinStyle = document.createElement('style');
+  spinStyle.textContent = '@keyframes platterSpin { from { transform: rotate(0deg);} to { transform: rotate(360deg);} }';
+  document.head.appendChild(spinStyle);
 
   async function toggleNeedle() {
     if (!needle.src) {
@@ -210,8 +216,8 @@
     if (needle.paused) { needle.play(); } else { needle.pause(); }
   }
 
-  needle.onplay = () => { needleBtn.innerText = '❚❚'; if (platterImg) platterImg.style.animationPlayState = 'running'; };
-  needle.onpause = () => { needleBtn.innerText = '▶'; if (platterImg) platterImg.style.animationPlayState = 'paused'; };
+  needle.onplay = () => { needleBtn.innerText = '❚❚'; platter.style.animation = 'platterSpin 2s linear infinite'; };
+  needle.onpause = () => { needleBtn.innerText = '▶'; platter.style.animation = 'none'; };
   needle.ontimeupdate = () => {
     if (needle.duration) needleProgress.style.width = (needle.currentTime / needle.duration * 100) + '%';
   };
