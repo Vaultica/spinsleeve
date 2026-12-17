@@ -15,7 +15,7 @@ from google.cloud import bigquery, datastore
 
 from app_config import PROJECT_ID, DATASET_V2, PLAYBACK_HISTORY_TABLE, logger
 from services.datastore import get_datastore_client, get_catalog_from_datastore, save_catalog_to_datastore
-from services.bigquery import safe_int, safe_float, safe_str
+from services.bigquery import get_bigquery_client, safe_int, safe_float, safe_str
 
 _user_album_cache = {}
 _user_album_cache_time = {}
@@ -26,7 +26,7 @@ CATALOG_IN_MEMORY_TTL = 300  # 5 minutes
 def fetch_landing_showcase_albums():
     """Fetches public showcase albums for the landing page hero grid."""
     try:
-        bq_client = bigquery.Client(project=PROJECT_ID)
+        bq_client = get_bigquery_client()
         query = f"""
         SELECT album_id, album_name, album_artist_name, album_image_url, release_year
         FROM `{PROJECT_ID}.{DATASET_V2}.user_albums_features_table`
@@ -56,7 +56,7 @@ def sync_user_initial_data(user_id, access_token):
     """Syncs the initial 50 saved albums and 50 tracks for an approved user on first login."""
     try:
         sp = spotipy.Spotify(auth=access_token)
-        bq_client = bigquery.Client(project=PROJECT_ID)
+        bq_client = get_bigquery_client()
 
         saved_albums = sp.current_user_saved_albums(limit=50)
         rows_to_insert = []
@@ -207,7 +207,7 @@ def fetch_user_album_data(user_id, force_refresh=False):
             return ds_cached
 
     try:
-        bq_client = bigquery.Client(project=PROJECT_ID)
+        bq_client = get_bigquery_client()
         query = f"""
         SELECT 
             album_id, album_name, album_artist_name, album_image_url, release_year, added_at,
@@ -400,7 +400,7 @@ def fetch_user_album_data(user_id, force_refresh=False):
 def fetch_unowned_album_data(user_id, horizon="all"):
     """Fetches streamed albums not in saved library, filtered by time horizon (APP-07)."""
     try:
-        client = bigquery.Client(project=PROJECT_ID)
+        client = get_bigquery_client()
 
         horizon_clause = ""
         if horizon == "30d":

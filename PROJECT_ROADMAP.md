@@ -152,6 +152,7 @@ Features are indexed with unique alphanumeric category codes. Prioritization and
 | **`OPS-02`**    | Production Observability, Alerting & Health Monitoring                                                 | DevOps              | 4–6 hours        | Low–Med                                                                                                                              |
 | **`OPS-03`**    | ✅ ~~Real-Time Admin Email Notifications via Resend~~                                                   | DevOps              | 3–4 hours        | Completed (`v2.7.0`)                                                                                                                 |
 | **`OPS-04`**    | ✅ ~~Monolithic App Modularisation & AI Parsing Optimization~~                                          | DevOps & Efficiency | 4–6 hours        | Completed (`v2.6.4`: Modularized across config, services, route blueprints)                                                          |
+| **`OPS-06`**    | GCS-Backed Universe Asset Storage & Versioned Releases                                                 | DevOps              | 3–4 hours        | Medium                                                                                                                               |
 | **`APP-01`**    | ✅ ~~12" Gatefold Tracklisting & Side A / Side B Breakdown~~                                             | Core App            | 4–6 hours        | Completed (`v2.8.8`: On-demand Spotify API track sequencing, Datastore caching, Side A/B vinyl splitting, inline audio previews).      |
 | **`APP-02a`**   | ✅ ~~Apple Music Backend Pipeline & JWT Ingestion Service~~                                             | Core App            | 8–10 hours       | Completed (`v2.8.5`): ES256 JWT minting, Web API client, BQ ingestion, provider bridging.                                            |
 | **`APP-02b`**   | 🔄 **In Progress (`v2.8.6` / PR #11)**: MusicKit JS v3 Frontend Client & Onboarding UI                 | Core App            | 8–12 hours       | Implemented on `feat/app-02b-musickit-frontend`, 97/97 unit tests passing. Live Apple Developer Program (£79) pending.               |
@@ -160,7 +161,7 @@ Features are indexed with unique alphanumeric category codes. Prioritization and
 | **`APP-05`**    | ✅ ~~Album Sleeve Normalized Play Count Badge ("🔥 X Plays")~~                                          | Core App            | 2–3 hours        | Completed (Revision `00018-c67`)                                                                                                     |
 | **`APP-06`**    | ✅ ~~Crate Digger & SpinPals "Top Pick" Horizon (30D vs. All Time)~~                                    | Core App            | 5–7 hours        | Completed (Revision `00019-9ds`)                                                                                                     |
 | **`APP-07`**    | ✅ ~~Played But Not Owned ("You Should Save These") Library Crate~~                                     | Core App            | 4–6 hours        | Completed (`v2.4.0`: Revision `00032-6f2`)                                                                                           |
-| **`APP-08`**    | Full-Length Virtual Turntable Player (Spotify Web Playback SDK)                                        | Core App            | 8–12 hours       | Medium                                                                                                                               |
+| **`APP-08`**    | Full-Length Virtual Turntable Player (Spotify Web Playback SDK) — Phase 1 slim player + device picker *(built, PRs #33/#34, pending deploy)* | Core App            | 4–6 hours        | Medium                                                                                                                               |
 | **`APP-09`**    | Granular Track-Level Telemetry & Audio Archive                                                         | Core App            | 6–8 hours        | Medium                                                                                                                               |
 | **`APP-10`**    | Local Gig Radar: Top Artists Live in Your City (Bandsintown API)                                       | Core App            | 6–8 hours        | Medium                                                                                                                               |
 | **`APP-11`**    | Collector’s Inscriptions: Personal Album Ratings & Archival Notes                                      | Core App            | 5–7 hours        | Low–Med                                                                                                                              |
@@ -171,8 +172,11 @@ Features are indexed with unique alphanumeric category codes. Prioritization and
 | **`APP-16`**    | ✅ ~~Semantic Liner Notes & Description Classification for Crate Digger Relevance~~                     | Core App            | 6–8 hours        | Completed (`v2.8.0`): Two-tier enrichment architecture, NLP classifier, raw tables, golden clustering, and backfill.                 |
 | **`APP-17`**    | ✅ ~~Unified Crate Workspace: Combined Saved Library, Unowned Crate & Crate Digger Mode~~               | Core App            | 6–8 hours        | Completed (`v2.8.3`): Consolidated Saved Vinyl & Streamed/Unowned crates, dynamic macro-genre filtering, unified 2-row control deck. |
 | **`APP-18`**    | ✅ ~~Zero-Shot Semantic Text Classification & Adaptive Taxonomy~~                                      | Core App            | 6–8 hours        | Completed (`v2.8.7`: `sentence-transformers/all-MiniLM-L6-v2` semantic classification in `classifier.py`, profiling reports).      |
-| **`APP-19`**    | ✅ ~~Natural Language "Vibe Digger" & Semantic Crate Discovery~~                                        | Core App            | 6–8 hours        | ✅ **Completed** (`v2.9.0`): Model 2 Multi-Intent Hybrid Ranker, in-memory flat vector matrix, gatefold record label imprints, unified crate navigation. |
-| **`APP-20`**    | Deep Gatefold: Album Narrative & Critical Reception Enrichment                                          | Core App            | 14–18 hours      | **High:** Extends APP-16 with multi-source narrative (Wikipedia full sections, Last.fm, TheAudioDB, CritiqueBrainz, Wikidata) + budgeted long-tail review retrieval, LLM synthesis, and full-page gatefold migration (`/album/<id>`, modal replaced). Spec: `APP_20_NARRATIVE_ENRICHMENT_SPEC.md`. |
+| **`APP-19`**    | ✅ ~~Natural Language "Vibe Digger" & Semantic Crate Discovery~~                                        | Core App            | 6–8 hours        | ✅ **Completed** (`v2.9.0`): Model 2 Multi-Intent Hybrid Ranker, in-memory flat vector matrix, gatefold record label imprints, unified crate navigation. Boot warm-up hardening (thread-safe model init, visible diagnostics) in `v2.9.2`. |
+| **`APP-20`**    | Deep Gatefold: Album Narrative & Critical Reception Enrichment                                          | Core App            | 14–18 hours      | **High:** Extends APP-16 with multi-source narrative (Wikipedia full sections, Last.fm, TheAudioDB, CritiqueBrainz, Wikidata) + budgeted long-tail review retrieval, LLM synthesis, and full-page gatefold migration (`/album/<id>`, dual entry: sleeve → page, 📖 icon → modal). Spec: `APP_20_NARRATIVE_ENRICHMENT_SPEC.md`. |
+| **`APP-22`**    | ⏸️ ~~Unified Crate Digger: One Pipeline, In & Beyond the Crate~~ (experiment parked)                    | Core App            | —                | ⏸️ **Parked** (spec `design/APP_22_UNIFIED_CRATEDIGGER_SPEC.md` §11.2): Stage A + Universe v2 built — 16,159 grounded albums via Last.fm walk, schema v2, golden eval 19/20 — but the blind A/B verdict favored production digs (~89–94% vs ~51–53% hit rate; LLM rerank moved precision +1.8pp only). In-crate & beyond-crate digging stay on the production APP-21 pipeline; the universe remains as APP-23's resolution cache. **If reopened**, the first lever is *incremental* Phase 4 enrichment: APP-18 `macro_genre`/`derived_moods` tags keyed by `album_id` and persisted across rebuilds, so LLM spend scales with corpus growth rather than corpus size (walk-harvested Spotify artist `genres` pre-fill `macro_genre`). |
+| **`APP-23`**    | Crate Digger Reliability & Latency Spike (Prod Hardening) — ✅ shipped (PR #32)                         | Core App            | 3–5 days         | ✅ **Completed**: LLM timeout/retry hardening, graceful grounding decay (never empty), universe-as-resolution-cache, compiler-intent-driven in-crate ranking, golden panel +10, rotating dig messages, `refresh_universe_recent.py`. Follow-up: `APP-24`. |
+| **`APP-25`**    | Crate Description Backfill (In-Crate Recall Gap) — spec `design/APP_25_CRATE_DESCRIPTION_BACKFILL_SPEC.md`   | Core App            | ~1 day           | 🎯 **Next enrichment**: 632/2,115 crate albums (30%) ship an empty `album_description`, making them invisible to vibe-dense retrieval (~143-char embed docs) and starving the `+Inst` boost (2 of its 4 corpus fields are 0% everywhere). Fix = LLM authoring fallback *inside* APP-16 (`enrich.py --missing-descriptions --llm-fallback`): scrapers first, factual LLM summary only when all three return empty, checkpointed + provenance-audited, flows through the existing golden MERGE → rematerialization → cache invalidation. Embedder swap stays deferred until after this (enrich the text before upgrading the lens). |
 | **`POLISH-01`** | ✅ ~~Harmonise "Heavy Rotation" Filter & Simplify Crate Digger~~                                        | Tactical Polish     | 2–3 hours        | Completed (`v2.2.1`)                                                                                                                 |
 | **`POLISH-02`** | ✅ ~~Library Explorer Heavy Rotation Initial Sort (Strict 30D on Load)~~                                | Tactical Polish     | 1 hour           | Completed (`v2.2.2`)                                                                                                                 |
 | **`POLISH-03`** | ✅ ~~Play Count Badge Refinement (Decimal Plays / Newly Added)~~                                        | Tactical Polish     | 1–2 hours        | Completed (`v2.2.2`)                                                                                                                 |
@@ -357,6 +361,28 @@ Features are indexed with unique alphanumeric category codes. Prioritization and
 
 ---
 
+#### `OPS-05`: ✅ ~~Cloud Build Optimization & Pre-Built Base Image Architecture~~ (`v2.9.4`)
+* **Problem:**  
+  Monolithic container builds for the web app (`src/report_v2`) and pipeline (`src/pipeline_v2`) previously installed heavy machine learning and numerical computing dependencies (`torch`, `sentence-transformers`, `pandas`, `numpy`) from scratch during every Cloud Build execution, regularly exceeding Cloud Build's default 600s timeout.
+* **Solution:**  
+  A two-tier architecture combining a **pre-built base image (`spotify-base`)** with **Artifact Registry Docker layer caching (`--cache-from`)** in a single root `cloudbuild.yaml`:
+  1. **Shared Base Image (`src/base/Dockerfile`):** Bundles Python 3.11-slim, PyTorch CPU wheel, Sentence-Transformers, Pandas, NumPy, and the pre-cached `all-MiniLM-L6-v2` embedding model.
+  2. **Root Orchestration (`cloudbuild.yaml`):** Implements conditional base building (`_BUILD_BASE=true`), strict layer caching, and variable escaping (`$$IMAGE`, `$$VERSION_TAG`, `$$SHORT_SHA`) for substitution safety.
+* **Status & Release:** ✅ **Completed** (`v2.9.4`) • **Effort & Complexity:** ~4 hours • **Complexity:** **Medium**
+
+---
+
+#### `OPS-06`: GCS-Backed Universe Asset Storage & Versioned Releases
+* **Problem:**  
+  The APP-22 universe corpus is a static binary asset now carried in git (`src/report_v2/data/universe_catalog.json` 7.6 MB + `universe_embeddings.npy` 24.8 MB at 16,159 albums) and rebuilt by offline walk runs (e.g. `refresh_universe_recent.py`). Every rebuild adds un-diffable binary blobs to repo history, grows the Cloud Run image, and couples corpus ships to code deploys.
+* **Solution:**  
+  1. **Versioned GCS releases:** the build script publishes each build to `gs://…/universe/v{n}/` with a small manifest (row count, embedder name, checksum); the repo keeps only a current-version pointer.
+  2. **Boot-time fetch, same kill switch:** `_load_universe_assets()` gains a GCS fetch with local disk cache; a missing/failed fetch disables beyond-crate retrieval exactly like today's missing-file kill switch.
+  3. **float16 matrix shipping:** halves artifact size (~25 → ~12 MB at current scale) with no measurable ranking impact.
+* **Effort & Complexity:** ~3–4 hours • **Complexity:** **Medium**
+
+---
+
 <a id="app-category"></a>
 ### 🎵 Category: Core Application & Vinyl Streaming (`APP`)
 
@@ -536,6 +562,54 @@ Features are indexed with unique alphanumeric category codes. Prioritization and
 
 ---
 
+#### `APP-23`: Crate Digger Reliability & Latency Spike (Prod Hardening) [🎯 Next]
+* **Problem:**
+  The live APP-21 dig pipeline has three failure classes observed in production:
+  1. **Degraded/failed digs** — Mistral read timeout (2.5s) silently drops digs to the backup heuristic engine; grounding shortfalls return "Couldn't ground enough real albums" instead of partial results.
+  2. **Slow beyond-crate digs** — latency is dominated by sequential Spotify resolution of LLM-recalled names, not the LLM call itself.
+  3. **Weak in-crate ranking** — the deterministic ranker runs on regex-heuristic intent (`extract_query_intent`), so basic genre / era / record-label / heavy-rotation queries miss.
+* **Context (APP-22 A/B verdict, spec §11.2 on branch `feat/app-22-unified-cratedigger-stage-a`):**
+  Blind A/B over 20 golden queries: production generative dig ~89–94% precision vs unified deterministic retrieval ~51%; an LLM rerank over the top-30 candidates moved precision only +1.8pp — the gap is **recall-bound, not ordering-bound**. The unified-pipeline experiment is parked; its reusable assets survive on the branch: 16,159-album grounded universe (`universe_catalog.json` + embeddings), golden eval panel, blind A/B harness with grade carry-over (`--pipelines` / `--reuse`).
+* **Levers (in order):**
+  1. **LLM timeout/retry hardening** (~0.5d): raise/retry the 2.5s read timeout, serve stale cache on provider failure, pre-warm the compiler call in parallel with catalog fetch. Removes most degraded-dig experiences.
+  2. **Compiler-intent-driven in-crate ranking** (~1–2d): feed the LLM compiler's structured intent (decade_range, label, macro_genres, telemetry_scope) — already paid for on beyond-crate digs — into the deterministic `search_user_crate` scorer. LLM parses once, deterministic scorer ranks ~2k albums in ms.
+  3. **Graceful grounding decay + universe-as-resolution-cache** (~1d): progressively lower the grounding threshold instead of erroring; resolve LLM-recalled names against the parked 16k grounded universe first (instant, free), Spotify only for misses. Fixes "always suggests something" AND beyond-crate latency in one move.
+  4. **Golden eval referee** ($0 build): extend the panel with the failing query classes (folk, label, era, rotation); each lever gets a blind before/after via the surviving A/B harness.
+* **Progress (branch `feat/app-23-digger-hardening`, PR #32):**
+  Levers 1–3 implemented and committed (92 unit tests green; live digs verified). Golden panel extended with 10 failure-class queries (uni-23..32: new-release folk, label, era, heavy rotation, never-empty tripwire) — emit done, grading sheet `scripts/.cache_universe/ab/grading_20261210-073107.csv` (176 rows pending). Beyond-crate UI now rotates 8 music-themed dig messages. Universe freshness refresh added: `scripts/refresh_universe_recent.py` (Spotify-only, ~13 min, checkpointed; note Last.fm API became Pro-gated from 1 Dec 2026). Local latency A/B was inconclusive (LLM recall dominates; universe index load amortised only in prod) — production logs are the referee for lever 3's latency win. Known pre-existing issue: `test_datastore_cache` fails under full `unittest discover` (test pollution, fails identically on master).
+* **Open design decision:** shipping the 7.6 MB universe catalog with the app vs lazy-fetching it (needed for lever 3).
+* **Effort & Complexity:** ~3–5 days • **Complexity:** **Medium**
+
+---
+
+#### `APP-24`: Crate Digger Latency Floor (Dig Speed Pass) [🎯 Next]
+* **Problem:**
+  Post-APP-23 production digs are reliable but slow, with three distinct latency causes layered on top of each other:
+  1. **First dig on a cold instance** (~3–6s): Cloud Run scales to zero, so the boot warmup thread (`app.py:134`) races the first request and the dig blocks on lazy MiniLM load + embeddings/universe asset load + catalog fetch. Subsequent digs are fast.
+  2. **In-crate digs slower than pre-APP-23** (~0.5–5.8s): lever 2 inserted a synchronous LLM compiler-intent call into the in-crate path (`vibe_llm.py`); worst case (2.5s timeout → retry → 2.5s timeout) delays the deterministic ranker that used to be the whole cost.
+  3. **Beyond-crate digs**: serial LLM chain at click time (compiler intent → LLM recall → resolution → rerank), each call with a 2.5s ceiling and retries.
+* **Levers (in order):**
+  1. **Cold start** (~0.5h): Cloud Run `min-instances=1` so boot warmup finishes before any request. Small always-on billing floor. Alternatively pre-bake MiniLM weights in the image (see `DEBT-03`).
+  2. **In-crate trim** (~0.5d): cut the intent call's timeout to ~1.2s and skip retry for it (retry only earns its keep on recall); cache compiled intent per query (user-independent); optionally run intent extraction in parallel with the candidate-pool fetch.
+  3. **Fused LLM call** (long-term, ~2–3d): merge compiler-intent + recall into one structured LLM round trip, removing 1–2 sequential calls from every dig and benefiting both layers. Golden eval referees precision before/after.
+  4. **Aggressive prewarm** ($0 build): widen `maybe_prewarm_discovery` triggers so more digs become cache hits.
+  5. **Progressive UI** (~1d, optional): render in-crate results immediately, append beyond-crate when ready — halves perceived latency without touching the pipeline.
+* **Referee:** Cloud Run request latency logs (p50/p95 per dig layer) before any change; golden eval for the fused-call precision check.
+* **Effort & Complexity:** ~2–4 days (levers 1–3) • **Complexity:** **Medium**
+
+---
+
+#### `APP-25`: Crate Description Backfill (In-Crate Recall Gap) [🎯 Next] — spec `design/APP_25_CRATE_DESCRIPTION_BACKFILL_SPEC.md`
+* **Problem:**
+  Measured on the shipped catalog (2,115 rows): **632 albums (30%) have an empty `album_description`**, so their dense-retrieval embed document is ~143 chars (`"Name by Artist (year) Genre: X | Record Label: Y"`). Sonic/vibe queries ("smoky late night jazz") cannot reach a third of the crate semantically. Additionally the `+Inst` instrument boost reads two fields that are 0% on every row (`enriched_styles`, `album_genres`), so it fires only off descriptions (70%) and personnel (17%). Root cause: these are the albums where all three APP-16 scrapers (Wikipedia/Discogs/MusicBrainz) returned nothing, and nothing fills the void.
+* **Solution — a fallback inside APP-16, not a parallel writer:**
+  New `src/pipeline_v2/llm_summary.py` + wiring in `enrich.py`. Candidate mode `--missing-descriptions` targets golden rows missing or description-empty (plays-prioritized). For every candidate the scrapers still run **first**; only when all come back empty does the LLM corpus author write a 2–3 sentence **factual** description (genre/era/scene/sonic character; no ratings or invented claims; honest empty allowed — same rule as the APP-22 Phase 4 mood pass). Authored text flows through the existing golden MERGE (whose `COALESCE` never overwrites existing text), `rematerialize_user_albums_features`, and Datastore cache invalidation — zero new propagation code. Checkpointed at `~/.cache_spinsleeve/llm_summary/` keyed `artist::album`: free deterministic reruns + full provenance audit of LLM-authored text. Opt-in via `--llm-fallback` (scheduled sync runs never spend tokens).
+* **Verification:** golden-table `album_description` fill → ~100%; spot-check LLM rows against the checkpoint audit; rebuild shipped `catalog_cache.json` + `embeddings_minilm.npy` so in-crate vectors encode the new text; in-crate golden eval before/after.
+* **Cost & Effort:** ~632 one-time flash-lite calls ≈ pennies • ~1 day • **Complexity: Low–Medium**
+* **Explicitly deferred:** embedder swap (MiniLM → Qwen3-Embedding-0.6B) — enrich the text before upgrading the lens; A/B it with the golden eval once this lands.
+
+---
+
 #### `APP-03`: In-App User Feedback & Liner Notes Wishlist Collector
   Friends testing SpinSleeve need a quick, seamless way to suggest missing liner notes, report bugs, or recommend features without leaving the application.
 * **Solution:**  
@@ -617,13 +691,16 @@ Features are indexed with unique alphanumeric category codes. Prioritization and
 #### `APP-08`: Full-Length Virtual Turntable Web Player (Spotify Web Playback SDK & Spinning Vinyl Disc)
 * **Problem:**  
   While the 30-second needle-drop preview snippets provide quick auditioning, listeners cannot stream full album tracks directly inside SpinSleeve. Listeners who want to spin an entire record must leave the web app to open Spotify, breaking the immersive physical vinyl ritual.
-* **Solution:**  
-  Build an interactive, physical-style Virtual Turntable Player powered by the **Spotify Web Playback SDK**:
-  1. **Vinyl Disc Extraction Animation:** Clicking "Spin Record" triggers a tactile animation where the high-res 12" vinyl disc slides out from the album jacket sleeve and drops onto the turntable platter.
-  2. **Authentic 33⅓ RPM Platter Rotation:** The vinyl platter and center label art rotate at authentic 33⅓ RPM while playing, synchronized with the tonearm gently resting on the outer groove.
-  3. **Full-Length Streaming (Spotify Premium):** Integrated Spotify Connect device (*"SpinSleeve Hi-Fi Turntable"*). Stream full album tracklists with play/pause, scrub, pitch control, and next/previous track controls.
-  4. **Universal Free Tier Fallback:** If a listener has a Spotify Free account (or Web Playback SDK is unavailable), the player automatically falls back to the existing 30-second needle-drop preview snippets with clear guidance.
-* **Effort & Complexity:** ~8–12 hours (1.5 days) • **Complexity:** **Medium**
+* **Solution (two phases):**
+  **Phase 1 — Slim player (deliver first, ~4–6h):** actually plays full records.
+  1. **SDK device bootstrap:** Load the Web Playback SDK, register a Spotify Connect device ("SpinSleeve Turntable"), token refresh via the existing OAuth flow.
+  2. **Minimal platter player:** docked player panel with spinning label art (CSS rotation, pauses when playback pauses), track title, play/pause, next/prev, seek bar.
+  3. **Spin Record entry point:** "Spin Record" on a sleeve → Premium users get full album playback on the platter; Free/unsupported accounts fall back to the existing 30s needle-drop previews with a one-line hint.
+  **Phase 2 — Full virtual turntable (later, ~4–6h):** tactile layer on top of the Phase 1 device — vinyl-disc extraction animation from the jacket sleeve, tonearm resting on the outer groove, pitch control, richer queue management. No backend changes needed; Phase 1 de-risks SDK auth and Connect device reliability first.
+  **Constraint:** Web Playback SDK is Premium-only; the preview fallback is mandatory, not optional polish.
+* **Effort & Complexity:** ~8–12 hours total (Phase 1: 4–6h, Phase 2: 4–6h) • **Complexity:** **Medium**
+* **Status (Phase 1 built, branch `feat/app-08-turntable-phase1`, pending deploy):** OAuth scope now includes `streaming` + playback scopes; spotipy on-disk token cache disabled (stale `.cache` served pre-scope tokens and broke SDK auth). Endpoints `GET /api/turntable/token` + `POST /api/turntable/play` (mock ids rejected). Gatefold "Spin Record" button (desktop + mobile), docked platter bar (spinning label art, play/pause/skip/seek), hover ▶ Spin badge on crate/unowned/spotlight/vibe sleeves, bar close pauses playback, 30s previews suppressed while the turntable plays, Free tier falls back to previews with a hint. Requires user re-login (new scopes) and Spotify Premium.
+* **Status (device picker built, branch `feat/app-08-device-picker`, PR #34, stacked on Phase 1, pending deploy):** `GET/POST /api/turntable/devices` (spotipy `devices()` / `transfer_playback`) + speaker-icon dropdown in the platter bar; id-as-name devices (WiiM) show "Unknown AVR", current tab tagged "(this tab)". **Known limitation:** Sonos devices are never returned by the public `GET /me/player/devices` API (private Connect integration) — Sonos control from SpinSleeve is impossible with the public API; users continue via the Spotify app. Follow-up in PR #34: remote Connect devices are fully controllable via `GET /api/turntable/state` polling + `POST /api/turntable/transport` (play/pause/skip/seek), and the bar expands to the album's full Side A/B tracklist with click-to-play.
 
 ---
 
@@ -927,15 +1004,18 @@ Features are indexed with unique alphanumeric category codes. Prioritization and
 | **`OPS-01`** | CI/CD GitHub Actions & Protected Master | DevOps | 6–8h | GitHub Actions, Workload Identity Federation, Pytest | **High:** Eliminates manual terminal deployments and prevents untested regressions. |
 | **`OPS-02`** | Observability, Alerting & Health Monitoring | DevOps | 4–6h | Cloud Monitoring, Alert Policies, `/healthz` | **Medium:** Automated 5xx failure detection and resource saturation alerts. |
 | **`OPS-03`** | ✅ ~~Real-Time Admin Email Notifications via Resend~~ | DevOps | 3–4h | Resend API, Flask Auth | ✅ **Completed** (`v2.7.0`): Real-Time HTML email notifications dispatched to admin when new users authenticate. |
+| **`OPS-06`** | GCS-Backed Universe Asset Storage & Versioned Releases | DevOps | 3–4h | GCS, Cloud Run startup, build manifest | **Medium:** Keeps universe rebuilds out of git history and the container image; decouples corpus ships from code deploys. |
 | **`APP-01`** | 12" Gatefold Tracklisting & Side A/B Splits | Core App | 4–6h | Spotify Web API, Jinja2, Tailwind CSS | **Medium:** Completes tactile physical record feel with track-level auditioning. |
 | **`APP-02a`** | ✅ ~~Apple Music Backend Pipeline & JWT Ingestion~~ | Core App | 8–10h | Apple Developer JWT (.p8), BigQuery, Flask REST API | ✅ **Completed** (`v2.8.5`): Automated ES256 JWT minting, Apple Music API library ingestion, canonical deduplication, and provider bridging. |
 | **`APP-02b`** | 🔄 **In Progress** (`v2.8.6` / PR #11) | Core App | 8–12h | MusicKit JS v3, Tailwind CSS, JavaScript | 🔄 **In Progress (`feat/app-02b-musickit-frontend`)**: Route-scoped `/beta` isolation, MusicKit JS v3, mock/sandbox & live collection onboarding UI, sync toasts, 97/97 tests passing. Live Apple Developer Program (£79) pending. |
+| **`APP-24`**    | Crate Digger Latency Floor (Dig Speed Pass)                                                            | Core App            | 2–4 days         | 🎯 **Next spike**: cold-start fix (`min-instances=1`), in-crate intent-call timeout trim + intent caching, fused intent+recall LLM call (long-term), aggressive prewarm, progressive UI. Referee: Cloud Run latency logs + golden eval. |
+| **`APP-25`** | Crate Description Backfill (In-Crate Recall Gap) | Core App | ~1 day | APP-16 pipeline, Gemini flash-lite, BigQuery MERGE | **High:** 30% of the crate is invisible to vibe-dense retrieval (empty descriptions → ~143-char embed docs); closes the largest measured in-crate recall gap for pennies of LLM spend. |
 | **`APP-03`** | In-App Feedback & Wishlist Collector | Core App | 5–7h | Cloud Datastore (`Feedback`), Flask, Admin UI | **Medium:** Frictionless feedback loop directly from active listeners. |
 | **`APP-04`** | Music Legend Illustrated Avatars | Core App | 4–5h | SVG Vector Graphics, Datastore, Tailwind CSS | **Low:** Aesthetic charm and personal flair for users without profile photos. |
 | **`APP-05`** | ✅ ~~Album Sleeve Normalized Play Count Badge~~ | Core App | 2–3h | Jinja2, Tailwind CSS, JavaScript | ✅ **Completed** (Revision `00018-c67`): Normalized spins with flame badge, singular/plural formatting, and detailed hover tooltip across Library Explorer, Crate Digger, and SpinPals. |
 | **`APP-06`** | ✅ ~~Crate Digger & SpinPals Dynamic Time Horizon~~ | Core App | 5–7h | BigQuery SQL, Python Flask, JavaScript | ✅ **Completed:** Rolling 30D play count aggregation in BQ view, 2-way horizon toggles in Crate Digger & SpinPals, and 30D library sort. |
 | **`APP-07`** | ✅ ~~Played But Not Owned ("You Should Save These") Crate~~ | Core App | 4–6h | BigQuery SQL, Flask, Spotify API | ✅ **Completed** (`v2.4.0`: Revision `00032-6f2`): Uncovers streamed favourites missing from the vinyl shelf with amber dashed sleeves, multi-track rule, time horizons, and 1-click Spotify Search API library save. |
-| **`APP-08`** | Full-Length Virtual Turntable Web Player | Core App | 8–12h | Spotify Web Playback SDK, CSS Keyframes, Web Audio | **High:** Immersive full-length streaming with vinyl disc sliding from sleeve onto rotating 33⅓ platter. |
+| **`APP-08`** | Virtual Turntable Player (Phase 1 slim) | Core App | 4–6h | Spotify Web Playback SDK, CSS Keyframes | **High:** Full-length in-app streaming — SDK Connect device + docked platter player, preview fallback for Free tier. Device picker (PR #34) transfers playback to any Connect device via `GET/POST /api/turntable/devices`. **Sonos not reachable via public Spotify API.** Phase 2 (extraction animation, tonearm, pitch) follows. |
 | **`APP-09`** | Granular Track-Level Telemetry & Audio Archive | Core App | 6–8h | BigQuery SQL, Spotify Web API, Tailwind CSS, JavaScript | **Medium:** Granular track-level playback history, dynamic genre filtering, 30s needle-drop previews, and relative timestamps. |
 | **`APP-10`** | Local Gig Radar: Top Artists Live in Your City | Core App | 6–8h | Bandsintown API, DICE Deep-Links, BigQuery SQL, Flask, Tailwind CSS | **High:** Connects vinyl listening telemetry to live concerts in the user's city with 1-click DICE checkout. |
 | **`APP-11`** | Collector’s Inscriptions & Ratings | Core App | 5–7h | Cloud Datastore, BigQuery, Jinja2, Tailwind CSS | **High:** Personal 5-star ratings, handwritten liner notes, and dual OLTP/BigQuery storage for taste analysis. |

@@ -225,70 +225,41 @@
   };
   needle.onended = () => { needle.currentTime = 0; };
 
-  // ---- APP-08 (minimal): full-length playback via Spotify Web Playback SDK ----
-  let spPlayer = null, spDeviceId = null, spPlaying = false;
+  // ---- Full-length playback via the existing APP-08 turntable backend ----
+  let ttPlaying = false;
 
   function stopNeedle() { if (needle && !needle.paused) needle.pause(); }
 
   async function toggleFullPlay() {
     const btn = document.getElementById('fullPlayBtn');
     const status = document.getElementById('fullPlayStatus');
-    if (spPlayer && spPlaying) {
-      spPlayer.pause();
+    if (ttPlaying) {
+      btn.innerText = '…';
+      const res = await fetch('/api/turntable/transport', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'toggle' }),
+      });
+      if (res.ok) { ttPlaying = false; btn.innerText = '▶ Play Full Album'; platter.style.animation = 'none'; status.innerText = 'Paused · SpinSleeve Turntable'; }
+      else { btn.innerText = '❚❚ Pause Album'; status.innerText = 'Pause failed (' + res.status + ')'; }
       return;
     }
-    if (!spPlayer) {
-      status.innerText = 'connecting to Spotify…';
-      try {
-        const t = await (await fetch('/api/album/player-token')).json();
-        if (t.status !== 'success') throw new Error(t.message || 'token unavailable');
-        await new Promise((resolve, reject) => {
-          window.onSpotifyWebPlaybackSDKReady = () => resolve();
-          const s = document.createElement('script');
-          s.src = 'https://sdk.scdn.co/spotify-player.js'; s.onerror = reject;
-          document.body.appendChild(s);
-        });
-        spPlayer = new window.Spotify.Player({
-          name: 'SpinSleeve Turntable',
-          getOAuthToken: cb => fetch('/api/album/player-token').then(r => r.json()).then(d => cb(d.access_token)),
-          volume: 0.75,
-        });
-        spPlayer.addListener('ready', ({ device_id }) => {
-          spDeviceId = device_id;
-          playAlbumOnDevice();
-        });
-        spPlayer.addListener('player_state_changed', st => {
-          if (!st) return;
-          spPlaying = !st.paused;
-          document.getElementById('fullPlayBtn').innerText = spPlaying ? '❚❚ Pause Album' : '▶ Play Full Album';
-          platter.style.animation = spPlaying ? 'platterSpin 2s linear infinite' : 'none';
-          needleTrack.innerText = st.track_window.current_track ? st.track_window.current_track.name : needleTrack.innerText;
-          if (spPlaying) stopNeedle();
-        });
-        spPlayer.addListener('initialization_error', e => { status.innerText = 'SDK init failed: ' + e.message; });
-        spPlayer.addListener('authentication_error', () => { status.innerText = 'Re-login required (new Spotify permissions)'; });
-        spPlayer.addListener('account_error', () => { status.innerText = 'Spotify Premium required for full-length playback'; });
-        await spPlayer.connect();
-        return;  // continues in 'ready'
-      } catch (e) {
-        status.innerText = 'Could not start player: ' + e.message;
-        return;
-      }
-    }
-    playAlbumOnDevice();
-  }
-
-  async function playAlbumOnDevice() {
-    const status = document.getElementById('fullPlayStatus');
-    if (!spDeviceId) { status.innerText = 'device not ready…'; return; }
+    btn.innerText = '…';
+    status.innerText = 'contacting turntable…';
     stopNeedle();
-    const res = await fetch(`/api/album/play/${"{{ a.album_id }}"}`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ device_id: spDeviceId }),
+    const res = await fetch('/api/turntable/play', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ album_id: "{{ a.album_id }}" }),
     });
-    if (res.ok) { status.innerText = '▶ streaming full album'; }
-    else { status.innerText = res.status === 403 ? 'Spotify Premium required for full-length playback' : 'Playback failed (' + res.status + ')'; }
+    if (res.ok) {
+      ttPlaying = true;
+      btn.innerText = '❚❚ Pause Album';
+      platter.style.animation = 'platterSpin 2s linear infinite';
+      status.innerText = '▶ spinning · SpinSleeve Turntable';
+      needleTrack.innerText = '{{ a.album_name }}';
+    } else {
+      btn.innerText = '▶ Play Full Album';
+      status.innerText = res.status === 502 ? 'Premium + streaming scope required (re-login once)' : 'Playback failed (' + res.status + ')';
+    }
   }
 
   // Sleeve ▶ entry: /album/<id>?play=1 starts the turntable automatically

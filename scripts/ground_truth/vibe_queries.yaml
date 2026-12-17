@@ -1,0 +1,190 @@
+# SpinSleeve APP-19B Ground-Truth Query Set (v1, FROZEN)
+# ========================================================
+# Scoring workflow (see PR #16 discussion):
+#   1. Run: .venv/bin/python3 scripts/eval_vibe_discovery.py \
+#            --ground-truth scripts/ground_truth/vibe_queries.yaml --json
+#      -> auto-scores targeted queries, yield, violations; writes runs/<...>.score.md
+#   2. Emit + grade vibe judgments:
+#      .venv/bin/python3 scripts/eval_vibe_discovery.py \
+#            --ground-truth scripts/ground_truth/vibe_queries.yaml --emit-judgment template.csv
+#      Import template.csv into Google Sheets (File > Import > Upload), grade the
+#      `grade` column: 2 = exactly what I meant (would save), 1 = defensible,
+#      0 = miss. Leave blank if unsure.
+#   3. Export the sheet: File > Download > Comma Separated Values (.csv).
+#      IMPORTANT: keep the header row exactly:
+#        query_id,query,rank,artist,album,reason,grade,notes
+#      Save as scripts/ground_truth/judged_<YYYY-MM-DD>.csv and commit.
+#   4. Re-run step 1; the harness auto-merges the newest judged_*.csv into the report.
+#
+# Rules:
+#   - This file is FROZEN while tuning prompt/thresholds. New failure cases go into a
+#     v2 file, never here (overfitting guard).
+#   - `holdout` queries are run only once at the end of a tuning cycle (--holdout).
+#   - expected_any: lowercase substrings; ANY match counts as a hit. Empty = manual.
+#   - forbidden_any: auto-checked against suggested album names + reasons.
+
+version: 1
+
+queries:
+  # ---- Vibe discovery (graded manually, 2/1/0) ----
+  - id: vibe-01
+    query: "japanese city pop"
+    mode: vibe
+    expected_any: []
+    forbidden_any: []
+    notes: "Crate lacks city pop entirely; discovery is the point"
+  - id: vibe-02
+    query: "early 80s hardcore punk"
+    mode: vibe
+    expected_any: []
+    forbidden_any: ["smooth", "ambient", "lounge"]
+    notes: "Aggressive; era constraint 1980-1984"
+  - id: vibe-03
+    query: "obscure 70s fusion spiritual jazz"
+    mode: vibe
+    expected_any: []
+    forbidden_any: ["greatest hits"]
+    notes: "Depth over fame; era constraint"
+  - id: vibe-04
+    query: "dreamy shoegaze from the 90s"
+    mode: vibe
+    expected_any: []
+    forbidden_any: []
+    notes: "Era + texture; crate has some shoegaze, expect beyond-crate deep cuts"
+  - id: vibe-05
+    query: "dusty 60s bossa nova on small labels"
+    mode: vibe
+    expected_any: []
+    forbidden_any: []
+    notes: "Label obscurity matters; watch for major-label dilution"
+  - id: vibe-06
+    query: "hypnotic desert blues from Mali"
+    mode: vibe
+    expected_any: []
+    forbidden_any: []
+    notes: "Region-scoped; crate likely thin"
+  - id: vibe-07
+    query: "forgotten synth prog with tape textures"
+    mode: vibe
+    expected_any: []
+    forbidden_any: []
+    notes: "Obscurity + sonics"
+  - id: vibe-08
+    query: "sunny West Coast yacht rock deep cuts"
+    mode: vibe
+    expected_any: []
+    forbidden_any: ["metal", "hardcore"]
+    notes: "Deep cuts, not the famous comp tracks"
+  - id: vibe-09
+    query: "rainy Tokyo midnight jazz that isn't sleepy"
+    mode: vibe
+    expected_any: []
+    forbidden_any: ["sleepy", "easy listening"]
+    notes: "Negation test (excluded_moods should suppress sleepy picks)"
+  - id: vibe-10
+    query: "90s slowcore with whispery vocals and sad guitars"
+    mode: vibe
+    expected_any: []
+    forbidden_any: []
+    notes: "Texture + vocals descriptors"
+  - id: vibe-11
+    query: "dark hypnotic techno with modular synths"
+    mode: vibe
+    expected_any: []
+    forbidden_any: []
+    notes: "Sonic gear descriptor; crate has techno, expect label depth"
+  - id: vibe-12
+    query: "funky bassline for a late night drive, but no disco"
+    mode: vibe
+    expected_any: []
+    forbidden_any: ["disco"]
+    notes: "Negation test on genre word"
+  - id: vibe-13
+    query: "ethereal female vocals over glitchy ambient textures"
+    mode: vibe
+    expected_any: []
+    forbidden_any: []
+    notes: "Vocal-type + production descriptors"
+  - id: vibe-14
+    query: "ecm-style spacious jazz that isn't cold or sterile"
+    mode: vibe
+    expected_any: []
+    forbidden_any: []
+    notes: "Label-adjacent descriptor + negation"
+  - id: vibe-15
+    query: "melancholic orchestral strings for a film noir montage"
+    mode: vibe
+    expected_any: []
+    forbidden_any: []
+    notes: "Cinematic mood + instrumentation"
+
+  # ---- Targeted lookups (auto-scored: exact-hit + MRR) ----
+  - id: target-01
+    query: "talk talk album with butterflies on the cover"
+    mode: targeted
+    expected_any: ["colour of spring"]
+    forbidden_any: []
+    notes: "The miss that drove mode-gating + discography grounding"
+  - id: target-02
+    query: "roxy music album where the band poses with a car"
+    mode: targeted
+    expected_any: ["for your pleasure"]
+    forbidden_any: []
+    notes: "Famous cover, artist named"
+  - id: target-03
+    query: "pink floyd album with the prism on the cover"
+    mode: targeted
+    expected_any: ["dark side of the moon"]
+    forbidden_any: []
+    notes: "Iconic cover, should be near-trivial"
+  - id: target-04
+    query: "the smiths album with the butcher holding a slab of meat"
+    mode: targeted
+    expected_any: ["meat is murder"]
+    forbidden_any: []
+    notes: "Cover description, artist named"
+  - id: target-05
+    query: "blue note record with a blue frame cover, 50s hard bop"
+    mode: targeted
+    expected_any: []
+    forbidden_any: []
+    notes: "Label-scoped; any canonical Blue Note session acceptable — judge manually"
+  - id: target-06
+    query: "that 90s album with the crying children photo"
+    mode: targeted
+    expected_any: []
+    forbidden_any: []
+    notes: "No artist named; artwork-only recall — hardest case, judge manually"
+
+# ---- Holdout: NEVER inspect while tuning; run once per cycle with --holdout ----
+holdout:
+  - id: hold-01
+    query: "upbeat japanese city pop for a summer drive"
+    mode: vibe
+    expected_any: []
+    forbidden_any: []
+    notes: "Vibe variant of vibe-01; guards against memorizing vibe-01"
+  - id: hold-02
+    query: "sparse solo piano for a 3am insomnia session"
+    mode: vibe
+    expected_any: []
+    forbidden_any: []
+    notes: "Mood + instrumentation"
+  - id: hold-03
+    query: "post-rock crescendos that never get heavy"
+    mode: vibe
+    expected_any: []
+    forbidden_any: ["metal", "hardcore"]
+    notes: "Negation + dynamics"
+  - id: hold-04
+    query: "the beatles album where they walk across the street"
+    mode: targeted
+    expected_any: ["abbey road"]
+    forbidden_any: []
+    notes: "Iconic cover, artist named"
+  - id: hold-05
+    query: "joy division album with the pulsing lines on the cover"
+    mode: targeted
+    expected_any: ["unknown pleasures"]
+    forbidden_any: []
+    notes: "Iconic cover, artist named"

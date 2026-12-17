@@ -261,12 +261,19 @@ SELECT * FROM `secret-compass-181513.spotify_v2.user_albums_features`;
 Serves all live production traffic for `https://spinsleeve.cc` (as well as `/beta/*` backward-compatible paths):
 ```bash
 # Build production multi-tenant container image
-CLOUDSDK_PYTHON=/Library/Frameworks/Python.framework/Versions/3.10/bin/python3 \
-  gcloud builds submit src/report_v2 \
-    --tag=europe-west2-docker.pkg.dev/secret-compass-181513/spotify-repo/spotify-dashboard-v2:latest
+# (builds BOTH spotify-dashboard-v2 and spotify-v2-pipeline with Docker layer caching,
+#  asynchronously; see design/CLOUD_BUILD_OPTIMIZATION_SPEC.md)
+  gcloud builds submit --config=cloudbuild.yaml . --async
+
+# One-time (and whenever src/base or core ML dependencies change): rebuild the
+# shared base image first, then run the command above
+  gcloud builds submit --config=cloudbuild.yaml . \
+    --substitutions=_BUILD_BASE=true --async
+
+# Monitor the async build
+gcloud builds list --filter="status=WORKING" --project=secret-compass-181513
 
 # Deploy to Cloud Run
-CLOUDSDK_PYTHON=/Library/Frameworks/Python.framework/Versions/3.10/bin/python3 \
   gcloud run deploy spotify-dashboard-beta \
     --image=europe-west2-docker.pkg.dev/secret-compass-181513/spotify-repo/spotify-dashboard-v2:latest \
     --region=europe-west2 \
@@ -285,21 +292,19 @@ and set the provider env vars with:
 
 ```bash
 # One-time: create the secrets (or `gcloud secrets versions add <name> --data-file=-` to rotate)
-printf '%s' "$MISTRAL_API_KEY" | CLOUDSDK_PYTHON=/Library/Frameworks/Python.framework/Versions/3.10/bin/python3 \
+printf '%s' "$MISTRAL_API_KEY" | \
   gcloud secrets create mistral-api-key --data-file=- --project=secret-compass-181513
-printf '%s' "$GEMINI_API_KEY" | CLOUDSDK_PYTHON=/Library/Frameworks/Python.framework/Versions/3.10/bin/python3 \
+printf '%s' "$GEMINI_API_KEY" | \
   gcloud secrets create gemini-api-key --data-file=- --project=secret-compass-181513
 
 # One-time: grant the runtime service account secret access
 for s in mistral-api-key gemini-api-key; do
-  CLOUDSDK_PYTHON=/Library/Frameworks/Python.framework/Versions/3.10/bin/python3 \
     gcloud secrets add-iam-policy-binding $s \
       --member=serviceAccount:spotify-data@secret-compass-181513.iam.gserviceaccount.com \
       --role=roles/secretmanager.secretAccessor --project=secret-compass-181513
 done
 
 # Mount on the service (applies to new requests immediately; no redeploy needed)
-CLOUDSDK_PYTHON=/Library/Frameworks/Python.framework/Versions/3.10/bin/python3 \
   gcloud run services update spotify-dashboard-beta \
     --region=europe-west2 \
     --update-secrets=MISTRAL_API_KEY=mistral-api-key:latest,GEMINI_API_KEY=gemini-api-key:latest \
@@ -309,7 +314,6 @@ CLOUDSDK_PYTHON=/Library/Frameworks/Python.framework/Versions/3.10/bin/python3 \
 **Switching the default LLM provider** (e.g. Mistral → Gemini for A/B benchmarking):
 
 ```bash
-CLOUDSDK_PYTHON=/Library/Frameworks/Python.framework/Versions/3.10/bin/python3 \
   gcloud run services update spotify-dashboard-beta \
     --region=europe-west2 \
     --update-env-vars=VIBE_LLM_PROVIDER=gemini
@@ -327,6 +331,30 @@ Notes:
   searches show `· cached`.
 - Successful LLM responses are cached to the Datastore kind `VibeSearchCache`
   (6h TTL, gzipped); `invalidate_user_catalog_cache()` purges it per user.
+- APP-19B "Dig Beyond the Crate" discovery shares the provider secrets and
+  `VIBE_LLM_TIMEOUT` clamp. Optional overrides (all have safe defaults):
+  `VIBE_DISCOVERY_PREWARM` (`1`), `VIBE_DISCOVERY_PREWARM_DAILY_CAP` (`400`),
+  `VIBE_DISCOVERY_MAX_SUGGESTIONS` (`15`), `VIBE_DISCOVERY_MAX_RESOLVED` (`12`),
+  `VIBE_DISCOVERY_MATCH_THRESHOLD` (`0.60`), `VIBE_DISCOVERY_LLM_TIMEOUT`
+  (explicit recall timeout override; unset = shared `VIBE_LLM_TIMEOUT` clamp).
+  New Datastore kinds: `VibeDiscoveryJob` (6h TTL) and `VibeDiscoveryNotes` (30d TTL),
+  both purged per user by `invalidate_vibe_search_cache()` / catalog invalidation.
+  Verify a prod click logs `Vibe discovery (<provider>) pre-warm done` or
+  `served from Datastore cache`, and watch for `Vibe discovery pre-warm thread failed`.
+
+#### Min Instances (no cold starts)
+
+```bash
+  gcloud run services update spotify-dashboard-beta \
+    --region=europe-west2 \
+    --min-instances=1
+```
+
+Notes:
+- One always-warm instance removes cold starts on the dashboard; costs run
+  ~24/7 at idle request rate even with zero traffic.
+- Revert with `--min-instances=0`. Verify with
+  `gcloud run services describe spotify-dashboard-beta --region=europe-west2 --format='value(spec.template.metadata.annotations["autoscaling.knative.dev/minScale"])'`.
 
 ### Legacy Service: `spotify-dashboard-service` (V1 Single-User - Deprecated)
 Retained for disaster recovery rollback. All public traffic has been flipped to `spotify-dashboard-beta` via Firebase Hosting.
@@ -345,9 +373,12 @@ Legacy single-user enrichment job targeting `spotify.album_enriched_metadata`. R
 Loops through all approved friends in Datastore, refreshes their individual tokens, and syncs tracks and saved albums into `spotify_v2`:
 ```bash
 # Build multi-tenant pipeline container (includes both sync.py and enrich.py)
-CLOUDSDK_PYTHON=/Library/Frameworks/Python.framework/Versions/3.10/bin/python3 \
-  gcloud builds submit src/pipeline_v2 \
-    --tag=europe-west2-docker.pkg.dev/secret-compass-181513/spotify-repo/spotify-v2-pipeline:latest
+# (builds BOTH spotify-v2-pipeline and spotify-dashboard-v2 with Docker layer caching,
+#  asynchronously; see design/CLOUD_BUILD_OPTIMIZATION_SPEC.md)
+  gcloud builds submit --config=cloudbuild.yaml . --async
+
+# Deploy a specific image version instead of :latest if rollback is needed
+# (every build also pushes a commit-SHA tag, e.g. spotify-v2-pipeline:<short-sha>)
 
 # Deploy Sync Job
 gcloud run jobs deploy spotify-v2-pipeline-job \

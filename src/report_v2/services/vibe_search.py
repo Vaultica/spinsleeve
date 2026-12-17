@@ -18,7 +18,9 @@ normalize_query, get_query_embedding, get_album_embedding, warmup_vibe_engine.
 import os
 import re
 import json
+import time
 import logging
+import threading
 from pathlib import Path
 from typing import List, Dict, Any, Tuple, Optional
 
@@ -34,6 +36,12 @@ _EMBEDDINGS_MATRIX: Optional[np.ndarray] = None
 _CATALOG_KEY_INDEX: Dict[str, int] = {}
 _CATALOG_METADATA: List[Dict[str, Any]] = []
 _TRANSFORMER_MODEL = None
+_MODEL_INIT_LOCK = threading.Lock()
+_UNIVERSE_MATRIX = None
+_UNIVERSE_CATALOG = []
+_UNIVERSE_CANON_MASK = None  # 1.0 for seed-canon rows, 0.0 for walked rows
+_UNIVERSE_LOADED = False
+CANON_BOOST = 0.15
 
 ICONIC_LABELS = {
     "blue note": "Blue Note",
@@ -101,18 +109,58 @@ def _load_data_assets():
             logger.warning("Could not load vibe embeddings file: %s", e)
             _EMBEDDINGS_MATRIX = None
 
+    _load_universe_assets()
+
+
+def _load_universe_assets():
+    """APP-22: lazily loads the beyond-crate universe (build_universe.py output).
+    Kill switch: missing/empty files -> universe search silently disabled."""
+    global _UNIVERSE_MATRIX, _UNIVERSE_CATALOG, _UNIVERSE_CANON_MASK
+    if _UNIVERSE_MATRIX is not None or _UNIVERSE_LOADED:
+        return
+    u_emb = DATA_DIR / "universe_embeddings.npy"
+    u_cat = DATA_DIR / "universe_catalog.json"
+    if not (u_emb.exists() and u_cat.exists()):
+        logger.info("Universe assets not present; beyond-crate retrieval disabled")
+        return
+    try:
+        matrix = np.load(u_emb)
+        with open(u_cat, "r", encoding="utf-8") as f:
+            catalog = json.load(f)
+        if len(catalog) and matrix.shape[0] == len(catalog):
+            _UNIVERSE_MATRIX = matrix
+            _UNIVERSE_CATALOG = catalog
+            _UNIVERSE_CANON_MASK = np.array(
+                [1.0 if str(a.get("source", "")).startswith("seed") else 0.0 for a in catalog])
+            logger.info("Loaded universe: %d albums, matrix %s", len(catalog), matrix.shape)
+        else:
+            logger.warning("Universe assets mismatched (%d albums vs %s); disabled",
+                           len(catalog), matrix.shape)
+    except Exception as e:
+        logger.warning("Could not load universe assets: %s", e)
+    finally:
+        globals()["_UNIVERSE_LOADED"] = True
+
 
 def _get_transformer_model():
-    """Lazily instantiates all-MiniLM-L6-v2 model with safe fallback."""
+    """Lazily instantiates all-MiniLM-L6-v2 model with safe fallback.
+
+    Double-checked locking: concurrent first callers (boot warm-up thread and an
+    early vibe request) share one load instead of racing duplicate loads.
+    """
     global _TRANSFORMER_MODEL
     if _TRANSFORMER_MODEL is None:
-        try:
-            from sentence_transformers import SentenceTransformer
-            _TRANSFORMER_MODEL = SentenceTransformer("all-MiniLM-L6-v2")
-            logger.info("Initialized in-memory SentenceTransformer('all-MiniLM-L6-v2') for Vibe Digger")
-        except Exception as e:
-            logger.warning("SentenceTransformer unavailable for Vibe Search (%s); using lexical fallback", e)
-            _TRANSFORMER_MODEL = False
+        with _MODEL_INIT_LOCK:
+            if _TRANSFORMER_MODEL is None:
+                try:
+                    from sentence_transformers import SentenceTransformer
+                    _started = time.monotonic()
+                    _TRANSFORMER_MODEL = SentenceTransformer("all-MiniLM-L6-v2")
+                    logger.info("Initialized in-memory SentenceTransformer('all-MiniLM-L6-v2') for Vibe Digger in %dms",
+                                int((time.monotonic() - _started) * 1000))
+                except Exception as e:
+                    logger.warning("SentenceTransformer unavailable for Vibe Search (%s); using lexical fallback", e)
+                    _TRANSFORMER_MODEL = False
     return _TRANSFORMER_MODEL
 
 
@@ -240,13 +288,15 @@ def extract_query_intent(query: str, catalog: Optional[List[Dict[str, Any]]] = N
 def warmup_vibe_engine():
     """Preloads embeddings and SentenceTransformer model so queries execute in <200ms."""
     try:
+        _started = time.monotonic()
         _load_data_assets()
         m = _get_transformer_model()
         if m and m is not False:
             m.encode(["warmup"], normalize_embeddings=True)
-            logger.info("SentenceTransformer model fully warmed up and compiled")
+            logger.info("Vibe engine fully warmed up in %dms (embeddings + model + compile)",
+                        int((time.monotonic() - _started) * 1000))
     except Exception as e:
-        logger.debug("Vibe engine warmup notice: %s", e)
+        logger.warning("Vibe engine warmup failed (first vibe search will lazy-init instead): %s", e)
 
 
 def fetch_candidate_pool(user_id: str, scope: str = "saved", horizon: str = "all_time") -> List[Dict[str, Any]]:
@@ -525,8 +575,71 @@ def search_user_crate(
         a_result = dict(a)
         a_result["vibe_score"] = round(final_score, 3)
         a_result["vibe_reasons"] = reasons
+        a_result["origin"] = "crate"
         scored_items.append((final_score, a_result))
 
     scored_items.sort(key=lambda x: x[0], reverse=True)
     top_results = [item[1] for item in scored_items[:top_k]]
+
+    # APP-22: beyond-crate results from the universe corpus, appended after the crate
+    if use_dense and q_emb is not None:
+        owned_ids = {str(a.get("album_id", "")) for a in candidate_albums if a.get("album_id")}
+        top_results.extend(_search_universe(q_emb, intent, owned_ids, top_k=12))
     return top_results, intent
+
+
+def _search_universe(q_emb: "np.ndarray", intent: Dict[str, Any],
+                     owned_ids: set, top_k: int = 12) -> List[Dict[str, Any]]:
+    """Scores the precomputed universe matrix against the vibe query (APP-22).
+    Candidates are real by construction (grounded at build time), so no grounding
+    funnel here — dot product + light era/genre boosts, owned albums excluded."""
+    if _UNIVERSE_MATRIX is None or not len(_UNIVERSE_CATALOG):
+        return []
+    # Canon-weighted ranking (APP-22): walked albums outnumber the vetted seed canon
+    # ~10:1, and a flat dot product lets lexically-lucky titles bury canonical records
+    # (the 16k dilution regression, eval 19/20 -> 13/20). A fixed +CANON_BOOST for
+    # seed-canon rows restores them without a mainstream-popularity bias.
+    sims_flat = _UNIVERSE_MATRIX @ q_emb
+    if _UNIVERSE_CANON_MASK is not None:
+        scores = sims_flat + CANON_BOOST * _UNIVERSE_CANON_MASK
+    else:
+        scores = sims_flat
+    d_start, d_end = intent.get("decade_range") or (None, None)
+    order = np.argsort(-scores)
+    out = []
+    for idx in order[: top_k * 6]:  # small over-fetch so boosts/filters can reshuffle
+        a = _UNIVERSE_CATALOG[int(idx)]
+        if str(a.get("album_id", "")) and str(a["album_id"]) in owned_ids:
+            continue
+        sim = float(sims_flat[idx])
+        if sim < 0.25:
+            continue
+        boost = 0.0
+        reasons = [f"Vibe Match: {sim:.2f}"]
+        if a.get("macro_genre") and a["macro_genre"] in (intent.get("macro_genres") or []):
+            boost += 0.15
+            reasons.append(f"+Genre [{a['macro_genre']}]")
+        year = a.get("release_year")
+        y = int(year) if str(year or "").isdigit() else None
+        if d_start and y and d_start <= y <= d_end:
+            boost += 0.15
+            reasons.append(f"+Era [{d_start}s]")
+        score = round(min(0.99, max(0.01, sim + boost)), 3)
+        out.append({
+            "origin": "beyond",
+            "album_id": a.get("album_id", ""),
+            "album_name": a.get("album_name", ""),
+            "album_artist_name": a.get("album_artist_name", ""),
+            "artist_name": a.get("album_artist_name", ""),
+            "album_image_url": a.get("album_image_url", ""),
+            "album_url": a.get("album_url", ""),
+            "release_year": y,
+            "macro_genre": a.get("macro_genre", ""),
+            "vibe_score": score,
+            "vibe_reasons": reasons,
+            "family": a.get("family", ""),
+            "era": a.get("era", ""),
+        })
+        if len(out) >= top_k:
+            break
+    return out

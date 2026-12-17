@@ -4,7 +4,7 @@ SpinSleeve V2 Spotify Service Module (`services/spotify.py`)
 Handles Spotify OAuth 2.0 PKCE client instantiation, dynamic callback URI resolution,
 and offline token refreshing from Cloud Datastore.
 """
-from spotipy.oauth2 import SpotifyOAuth
+from spotipy.oauth2 import SpotifyOAuth, CacheFileHandler
 from app_config import SPOTIPY_CLIENT_ID, SPOTIPY_CLIENT_SECRET, logger
 from services.datastore import get_datastore_client
 
@@ -34,6 +34,8 @@ def get_oauth_client(request_obj=None):
         client_secret=SPOTIPY_CLIENT_SECRET,
         redirect_uri=redirect_uri,
         scope=scope,
+        # Never serve stale on-disk tokens (bit us: .cache held pre-streaming-scope token)
+        cache_handler=CacheFileHandler(cache_path="/dev/null"),
         show_dialog=True
     )
 

@@ -6,6 +6,115 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ---
 
+## [Unreleased] — APP-08 Virtual Turntable Player (PRs #33, #34)
+### 🎵 APP-08 Phase 1 Slim Player + Connect Device Picker
+* **What:**
+  - **Full-Length Turntable Playback (`feat/app-08-turntable-phase1`, PR #33):**
+    - Web Playback SDK registration of the "SpinSleeve Turntable" Connect device; token refresh via `GET /api/turntable/token`; album playback via `POST /api/turntable/play` (mock ids rejected).
+    - OAuth scope extended with `streaming`, `user-read-playback-state`, `user-modify-playback-state`; spotipy on-disk token cache disabled (`CacheFileHandler("/dev/null")`) — stale `.cache` tokens broke SDK auth.
+    - Gatefold "Spin Record" button (desktop + mobile), hover ▶ Spin badge on crate/unowned/spotlight/vibe sleeves, docked platter bar (spinning label art, play/pause/skip/seek). Bar close pauses playback; 30s previews suppressed while the turntable plays; Free tier falls back to previews with a hint.
+  - **Connect Device Picker (`feat/app-08-device-picker`, PR #34):**
+    - `GET/POST /api/turntable/devices` (spotipy `devices()` / `transfer_playback(force_play=True)`) with speaker-icon dropdown in the platter bar; active device highlighted, click-outside closes.
+    - Id-as-name devices (e.g. WiiM reporting its id) render as "Unknown AVR"; the current browser tab's device is tagged "(this tab)".
+    - Platter bar scaled ×1.5 (larger label art, text and transport controls).
+    - Expandable tracklist: `≣` toggle fetches the spinning album's Side A/B listing (existing `/api/album/<id>/tracks`) into a scrollable panel; clicking a track plays it via a new `track_uri` offset on `POST /api/turntable/play`, with now-playing highlight.
+    - Remote-device control: `GET /api/turntable/state` (5s poll) keeps track, progress bar and spin animation live when playback is on another Connect device; `POST /api/turntable/transport` routes play/pause/next/previous/seek through the Spotify API for remote devices.
+    - Closing the bar pauses this tab's device only; remote playback continues and the state poll stops.
+* **Why:**
+  - Removes the "leave the app to play a full record" break; Phase 1 de-risks SDK auth and Connect reliability ahead of the Phase 2 tactile turntable.
+* **Known limitations:**
+  - Sonos devices are never exposed by the public `GET /me/player/devices` API (private Connect integration) — Sonos hand-off requires the Spotify app.
+* **Deployment:** pending — branches built and user-tested locally; requires user re-login for new OAuth scopes and Spotify Premium.
+
+---
+
+## [v2.9.6] — 2026-12-06
+### 🔮 APP-21 Crate Digger Declutter & "Dig Beyond" UX Refinement (PR #30)
+* **What:**
+  - **Backend Rerank Default & Kill-Switch (`src/report_v2/services/vibe_llm.py`, `src/report_v2/routes/crate.py`):**
+    - Defaulted `vibe-search` mode to `"rerank"` when `mode` is omitted or invalid, with `VIBE_LLM_MODE` environment variable kill-switch (e.g. `VIBE_LLM_MODE=compiler`).
+  - **Crate Digger UI Declutter (`src/report_v2/templates/explorer.html`):**
+    - Moved the 6 Inspiration chips into a keyboard-navigable `#vibePresetDropdown` inside the search bar (auto-opens on first visit, opens on focus when empty).
+    - Removed the Deep Rerank checkbox, Dig Beyond pill button, and permanent Intent Banner.
+    - Added an on-demand Insights popover (`#vibeInsightsBtn` / `#vibeInsightsPopover`, `ⓘ` or amber `⚠` on fallback, `i` shortcut).
+    - Converted **Beyond the Crate** into a collapsed-by-default row below Spotlight that triggers `/beta/api/crate/vibe-discovery?...&rerank=1` on expand, rendering the top 3 as Spotlight cards and up to 9 as compact cards.
+    - Capped **Crate Candidate Pool** at 12 records with a `"Show all N matches"` expander.
+    - Fixed outer Vibe Digger card clipping (`overflow-hidden` → `z-20`) so popovers float cleanly above Spotlight.
+* **Why:**
+  - Eliminates competing search controls and visual clutter on Crate Digger while making LLM rerank always-on and bounded by caching and fallback.
+* **How:**
+  - Implemented in 2 steps on branch `feat/app-21-cratedigger-declutter` (PR #30) with updated unit tests in `tests/test_vibe_llm.py` (50/50) and `tests/test_vibe_search_and_labels.py` (12/12).
+
+---
+
+## [v2.9.5] — 2026-12-05
+### 🎵 APP-19B "Dig Beyond the Crate" Out-of-Crate Vibe Discovery & BigQuery Storage Accelerator (PRs #16, #25)
+* **What:**
+  - **Out-of-Crate Vibe Discovery (PR #16):**
+    - Added out-of-crate album discovery ("Dig Beyond the Crate") to Vibe Search, suggesting real albums outside the user's library via Mistral LLM and resolving them against Spotify metadata.
+    - Deployed to `spotify-dashboard-beta` with `VIBE_DISCOVERY_LLM_TIMEOUT=15` and Secret Manager bindings for `SPOTIPY_CLIENT_ID` and `SPOTIPY_CLIENT_SECRET`.
+  - **BigQuery Storage Read API Accelerator (PR #25):**
+    - Added `google-cloud-bigquery-storage>=2.26.0` and `pyarrow>=14.0.0` to `src/report_v2/requirements.txt` and `src/pipeline_v2/requirements.txt`.
+* **Why:**
+  - Enables users to discover new albums beyond their existing crate for a given vibe, and eliminates the ~10s REST fallback penalty during `to_dataframe()` fetches (e.g. `UserCatalogCache` rebuilds).
+
+---
+
+## [v2.9.4] — 2026-12-05
+### ⚡ OPS-05 Cloud Build Optimization, Pre-Built Base Image & Variable Hardening (PR #21)
+* **What:**
+  - **Pre-Built Base Image (`src/base/Dockerfile`, `cloudbuild.yaml`):**
+    - Decoupled heavy ML and numerical dependencies (`torch` CPU wheel, `sentence-transformers`, `pandas`, `numpy`, and pre-cached `all-MiniLM-L6-v2` embedding model) into a dedicated shared base image (`spotify-base:latest`).
+  - **Cloud Build Variable Escaping & Timeout Hardening (`cloudbuild.yaml`):**
+    - Hardened multi-line bash build steps by escaping shell variables (`$$IMAGE`, `$$VERSION_TAG`, `$$SHORT_SHA`) to prevent substitution collision with Cloud Build parsing.
+    - Extended build timeouts (`timeout: 1800s`) and configured high-CPU builder machine types (`E2_HIGHCPU_8`).
+  - **Artifact Registry Layer Caching (`--cache-from`):**
+    - Implemented robust `--cache-from` layer reuse against Artifact Registry `:latest` tags, reducing typical application container builds from 11+ minutes down to 15–60 seconds.
+* **Why:**
+  - Monolithic builds re-downloaded and compiled heavy PyTorch and transformer weights on every submission, frequently hitting Cloud Build's default 600s timeout and blocking continuous deployment.
+* **How:**
+  - Created `src/base/Dockerfile`, updated root `cloudbuild.yaml` with pre-built base image steps and variable escaping, authored `design/CLOUD_BUILD_OPTIMIZATION_SPEC.md`, and validated builds.
+
+---
+
+## [v2.9.3] — 2026-12-03
+### 🐛 Mix Edition Canonical Key Normalization & Enrichment Pipeline BQ Type Mismatch Fix (PRs #18, #19)
+* **What:**
+  - **Canonical Album Key Normalization (`src/pipeline_v2/apple_music.py`, `src/pipeline_v2/sync.py`, `src/report_v2/pipeline_v2/sync.py`, `src/report_v2/services/bigquery.py`):**
+    - Added `"mix"` to the edition blacklist and adjusted parenthetical, bracket, and hyphen regular expression patterns across ingestion pipelines and BigQuery database services.
+    - Ensures that standard and mix album editions (e.g., `"Late Night Tales: Barry Can't Swim (LNT Mix)"`) correctly normalize to the same canonical album key for accurate scrobble aggregation and deduplication.
+  - **Enrichment Pipeline BQ Type Mismatch Fix (`src/pipeline_v2/enrich.py`):**
+    - Explicitly cast fields (`release_date`, `release_year`, `discogs_rating`, `discogs_votes`, `enrichment_quality_score`) to appropriate types (`STRING` or `FLOAT64`) in the staging subquery of the `MERGE` statement, resolving BigQuery `COALESCE` type mismatch errors during background batch enrichment.
+  - **Testing (`tests/test_canonical_dedup.py`):**
+    - Added unit test `test_compute_canonical_album_key_mix_editions` verifying correct normalization of mix edition album titles. Verified 174/174 unit tests passing.
+* **Why:**
+  - Mix editions were previously treated as distinct albums from standard editions during scrobble ingestion and playback history aggregation. Additionally, BigQuery merge queries on enrichment metadata encountered type mismatch errors when coalescing untyped JSON/DataFrame scalar outputs.
+* **How:**
+  - Updated edition normalization regex patterns, added explicit BQ casting in `enrich.py`, added unit tests, and verified 174/174 unit tests passing.
+
+---
+
+## [v2.9.2] — 2026-11-29
+### 🔧 APP-19 Vibe Engine Warm-Up Hardening & LLM Provider Secrets Runbook (PRs #14, #15)
+* **What:**
+  - **Thread-Safe Boot Warm-Up (`src/report_v2/app.py`, `src/report_v2/services/vibe_search.py`):**
+    - Hardened the boot-time vibe engine warm-up daemon thread (`app.py` → `warmup_vibe_engine()`) that shipped with APP-19 but was silently racy.
+    - `_get_transformer_model()` now uses double-checked locking so the warm-up thread and an early vibe request share one model load instead of racing duplicate `SentenceTransformer` initializations (~1–2s each, previously paid inside the user's first dig).
+    - Lazy-init path retained as the safety net; no behavior change when warm-up succeeds early.
+  - **Observability & Diagnostics:**
+    - Warm-up failures now surface as `WARNING` (previously logged at `DEBUG`, invisible in production).
+    - Successful warm-ups log their duration (`Vibe engine fully warmed up in Xms`).
+  - **Infrastructure Documentation (PR #14, `INFRASTRUCTURE_RUNBOOK.md`):**
+    - Documented APP-19 LLM provider secrets (Mistral/Gemini API keys), secret mounting, and provider switching for `spotify-dashboard-beta`.
+  - **Testing (`tests/test_vibe_warmup.py`):**
+    - New suite: 8-thread concurrent init loads the model exactly once; failure sentinel cached without re-attempts; warm-up invokes `_load_data_assets` + warm-up encode; failures logged as warnings.
+* **Why:**
+  - The first "Dig" after instance spin-up took >5s despite the boot warm-up shipping with APP-19: the warm-up thread and the first search could concurrently initialize the model without a lock, and failures were invisible in production logs.
+* **How:**
+  - Implemented double-checked locking in `vibe_search.py`, elevated warm-up logging, added `tests/test_vibe_warmup.py`, and verified 173/173 unit tests passing on branch `vibe/vibe-warmup-hardening-9fdf55` (PR #15).
+
+---
+
 ## [v2.9.1] — 2026-11-28
 ### 🤖 APP-19 LLM Vibe Digger Upgrade with Pluggable Mistral & Gemini Providers (PR #13)
 * **What:**
@@ -17,8 +126,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   - **Observability & Diagnostics:**
     - Added structured `INFO` logging per vibe search outcome tracking execution latency across cache hits, LLM successes, and heuristic fallbacks.
     - Included provider response body in LLM HTTP error diagnostics.
-  - **Documentation & Testing (`APP_19B_DISCOVERY_SPEC.md`, `tests/`):**
-    - Authored comprehensive `APP_19B_DISCOVERY_SPEC.md` detailing Vibe Discovery mechanics, catalog grounding, speculative pre-warm, and job records.
+  - **Documentation & Testing (`design/APP_19B_DISCOVERY_SPEC.md`, `tests/`):**
+    - Authored comprehensive `design/APP_19B_DISCOVERY_SPEC.md` detailing Vibe Discovery mechanics, catalog grounding, speculative pre-warm, and job records.
     - Added 20-prompt manual test kit and mechanics to `UI_TESTING_RUNBOOK.md`.
     - Verified 169/169 unit tests passing successfully.
 * **Why:**

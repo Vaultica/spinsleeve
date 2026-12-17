@@ -22,6 +22,7 @@
         .custom-scroll::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.2); border-radius: 4px; }
         @keyframes soundWave { 0%, 100% { height: 4px; } 50% { height: 16px; } }
         .wave-bar { animation: soundWave 1.2s ease-in-out infinite; }
+        @keyframes ttspin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
         .wave-bar:nth-child(2) { animation-delay: 0.2s; }
         .wave-bar:nth-child(3) { animation-delay: 0.4s; }
         .pill-active { background-color: #1DB954; color: #000; font-weight: 700; }
@@ -288,9 +289,11 @@
         <!-- Crate Digger View Container -->
         <div id="crateDiggerView" class="hidden">
             <!-- Modern Vibe Digger Console (APP-19 Discovery Engine) -->
-            <div class="card-bg p-5 rounded-3xl border border-gray-800/90 mb-8 shadow-2xl backdrop-blur-md relative overflow-hidden">
+            <div class="card-bg p-5 rounded-3xl border border-gray-800/90 mb-8 shadow-2xl backdrop-blur-md relative z-20">
                 <!-- Subtle gradient glow in top corner -->
-                <div class="absolute -top-16 -right-16 w-48 h-48 bg-emerald-500/10 rounded-full blur-3xl pointer-events-none"></div>
+                <div class="absolute inset-0 rounded-3xl overflow-hidden pointer-events-none">
+                    <div class="absolute -top-16 -right-16 w-48 h-48 bg-emerald-500/10 rounded-full blur-3xl"></div>
+                </div>
 
                 <!-- Header: Title & Subtitle + Spin Again Button -->
                 <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
@@ -309,38 +312,41 @@
                 </div>
 
                 <!-- Search Input Console -->
-                <div class="relative w-full mb-3">
+                <div class="relative w-full mb-1">
                     <input type="text" id="vibeSearchInput"
                            placeholder="Describe a vibe, era, instruments, mood, or label (e.g. 'rainy day jazz piano', '90s slowcore', 'blue note vintage')..."
+                           aria-expanded="false"
+                           aria-controls="vibePresetDropdown"
+                           autocomplete="off"
                            class="w-full bg-[#0a0d11] border border-gray-700/80 rounded-2xl py-2.5 pl-4 pr-24 text-xs sm:text-sm text-white placeholder-gray-500 focus:outline-none focus:border-[#1DB954] focus:ring-1 focus:ring-[#1DB954] transition shadow-inner"
-                           onkeydown="if(event.key==='Enter') executeVibeSearch()">
+                           onfocus="onVibeInputFocus()"
+                           oninput="onVibeInputChange()"
+                           onkeydown="onVibeInputKeydown(event)">
                     <div class="absolute right-2 top-2 flex items-center gap-1.5">
                         <button id="vibeClearBtn" onclick="clearVibeSearch()" class="hidden text-xs text-gray-400 hover:text-white px-2 py-1 rounded transition" title="Clear search">&times;</button>
                         <button onclick="executeVibeSearch()" id="vibeDigBtn" class="text-xs font-bold bg-emerald-500 hover:bg-emerald-400 text-black px-4 py-1.5 rounded-xl transition shadow flex items-center gap-1">
                             <span>Dig</span>
                         </button>
                     </div>
+
+                    <!-- Presets-in-Search Dropdown (APP-21) -->
+                    <div id="vibePresetDropdown" role="listbox" class="hidden absolute left-0 right-0 top-full mt-1.5 z-30 bg-[#0d1117] border border-gray-700/80 rounded-2xl p-2 shadow-2xl grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-xs">
+                        <button type="button" role="option" data-prompt="rainy day jazz piano with trumpet" onclick="applyVibeChip(this.dataset.prompt)" class="vibe-preset-opt text-left px-3 py-2 rounded-xl bg-gray-800/60 hover:bg-gray-700/80 text-gray-200 hover:text-white transition">☕ Rainy Jazz</button>
+                        <button type="button" role="option" data-prompt="90s slowcore with whispery vocals and sad guitars" onclick="applyVibeChip(this.dataset.prompt)" class="vibe-preset-opt text-left px-3 py-2 rounded-xl bg-gray-800/60 hover:bg-gray-700/80 text-gray-200 hover:text-white transition">🎸 90s Slowcore</button>
+                        <button type="button" role="option" data-prompt="blue notes records with a vintage sound" onclick="applyVibeChip(this.dataset.prompt)" class="vibe-preset-opt text-left px-3 py-2 rounded-xl bg-gray-800/60 hover:bg-gray-700/80 text-gray-200 hover:text-white transition">🎷 Blue Note Vintage</button>
+                        <button type="button" role="option" data-prompt="jazz albums I have been listening to recently" onclick="applyVibeChip(this.dataset.prompt)" class="vibe-preset-opt text-left px-3 py-2 rounded-xl bg-gray-800/60 hover:bg-gray-700/80 text-gray-200 hover:text-white transition">🔥 Recent Jazz</button>
+                        <button type="button" role="option" data-prompt="critically acclaimed records" onclick="applyVibeChip(this.dataset.prompt)" class="vibe-preset-opt text-left px-3 py-2 rounded-xl bg-gray-800/60 hover:bg-gray-700/80 text-gray-200 hover:text-white transition">⭐ Acclaimed Classics</button>
+                        <button type="button" role="option" data-prompt="aggresive and chaotic records!" onclick="applyVibeChip(this.dataset.prompt)" class="vibe-preset-opt text-left px-3 py-2 rounded-xl bg-gray-800/60 hover:bg-gray-700/80 text-gray-200 hover:text-white transition">⚡ Aggressive & Chaotic</button>
+                    </div>
                 </div>
 
-                <!-- Quick Vibe Inspiration Chips -->
-                <div class="flex items-center gap-1.5 flex-wrap text-[11px]">
-                    <span class="text-gray-500 text-[10px] font-semibold uppercase tracking-wider mr-1">Inspiration:</span>
-                    <button type="button" onclick="applyVibeChip('rainy day jazz piano with trumpet')" class="px-3 py-1 rounded-full bg-gray-800/80 hover:bg-gray-700 text-gray-300 hover:text-white border border-gray-700/60 transition shadow-sm">☕ Rainy Jazz</button>
-                    <button type="button" onclick="applyVibeChip('90s slowcore with whispery vocals and sad guitars')" class="px-3 py-1 rounded-full bg-gray-800/80 hover:bg-gray-700 text-gray-300 hover:text-white border border-gray-700/60 transition shadow-sm">🎸 90s Slowcore</button>
-                    <button type="button" onclick="applyVibeChip('blue notes records with a vintage sound')" class="px-3 py-1 rounded-full bg-gray-800/80 hover:bg-gray-700 text-gray-300 hover:text-white border border-gray-700/60 transition shadow-sm">🎷 Blue Note Vintage</button>
-                    <button type="button" onclick="applyVibeChip('jazz albums I have been listening to recently')" class="px-3 py-1 rounded-full bg-gray-800/80 hover:bg-gray-700 text-gray-300 hover:text-white border border-gray-700/60 transition shadow-sm">🔥 Recent Jazz</button>
-                    <button type="button" onclick="applyVibeChip('critically acclaimed records')" class="px-3 py-1 rounded-full bg-gray-800/80 hover:bg-gray-700 text-gray-300 hover:text-white border border-gray-700/60 transition shadow-sm">⭐ Acclaimed Classics</button>
-                    <button type="button" onclick="applyVibeChip('aggresive and chaotic records!')" class="px-3 py-1 rounded-full bg-gray-800/80 hover:bg-gray-700 text-gray-300 hover:text-white border border-gray-700/60 transition shadow-sm">⚡ Aggressive & Chaotic</button>
-                    <label class="ml-auto flex items-center gap-1.5 cursor-pointer select-none px-2 py-1 rounded-full border border-gray-700/60 hover:border-emerald-500/40 transition" title="LLM reranks the top candidates for higher relevance (slower, uses API)">
-                        <input type="checkbox" id="vibeRerankToggle" class="accent-emerald-500 h-3.5 w-3.5 cursor-pointer">
-                        <span class="text-gray-400 text-[10px] font-semibold">⚡ Deep Rerank</span>
-                    </label>
-                </div>
-
-                <!-- Active Intent Banner -->
-                <div id="vibeIntentBanner" class="hidden flex items-center justify-between p-2.5 rounded-2xl bg-emerald-500/10 border border-emerald-500/20 text-xs mt-3">
-                    <div class="flex items-center gap-2 flex-wrap text-emerald-300" id="vibeIntentBadges"></div>
-                    <button type="button" onclick="clearVibeSearch()" class="text-[11px] text-gray-400 hover:text-white underline ml-2 shrink-0">Reset to Full Crate</button>
+                <!-- On-Demand Insights Trigger & Popover (APP-21 FR-9) -->
+                <div id="vibeInsightsRow" class="hidden relative flex justify-end mt-1.5">
+                    <button type="button" id="vibeInsightsBtn" onclick="toggleInsightsPopover()" aria-expanded="false" aria-controls="vibeInsightsPopover"
+                            class="text-xs text-gray-400 hover:text-white px-2 py-0.5 rounded-lg transition flex items-center gap-1" title="View dig insights">
+                        <span id="vibeInsightsIcon">ⓘ</span>
+                    </button>
+                    <div id="vibeInsightsPopover" class="hidden absolute right-0 top-full mt-1.5 z-30 w-80 sm:w-96 bg-[#0d1117] border border-gray-700/80 rounded-2xl p-3.5 shadow-2xl text-xs text-gray-300 space-y-2"></div>
                 </div>
             </div>
 
@@ -358,6 +364,25 @@
                 <div id="spotlightContainer" class="grid grid-cols-1 md:grid-cols-3 gap-5"></div>
             </div>
 
+            <!-- Discovery Results Section (APP-19B / APP-21) — collapsed by default below Spotlight; expand = dig -->
+            <div id="discoverySection" class="hidden mb-8">
+                <button type="button" id="discoveryToggleBtn" onclick="toggleDiscoverySection()" aria-expanded="false" aria-controls="discoveryBody"
+                        class="w-full flex items-center justify-between gap-3 px-4 py-3 rounded-2xl bg-black/40 border border-indigo-500/30 hover:border-indigo-500/60 transition">
+                    <div class="flex items-center gap-2 min-w-0">
+                        <h3 class="text-sm font-black text-white flex items-center gap-2 shrink-0">
+                            <span>🔍 Beyond the Crate</span>
+                            <span id="discoveryCountBadge" class="hidden text-[10px] font-mono font-bold px-2 py-0.5 rounded-full bg-indigo-500/20 text-indigo-300 border border-indigo-500/30"></span>
+                        </h3>
+                        <p id="discoverySubtext" class="text-xs text-gray-400 truncate">Expand to hunt for real Spotify albums matching this vibe</p>
+                    </div>
+                    <span id="discoveryChevron" class="text-gray-400 text-xs transition-transform shrink-0">▼</span>
+                </button>
+                <div id="discoveryBody" class="hidden pt-5 space-y-5" aria-live="polite">
+                    <div id="discoverySpotlightContainer" class="grid grid-cols-1 md:grid-cols-3 gap-5"></div>
+                    <div id="discoveryContainer" class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6 gap-5"></div>
+                </div>
+            </div>
+
             <!-- Candidate Pool Grid -->
             <div>
                 <div class="flex items-center justify-between mb-4">
@@ -369,6 +394,12 @@
                     </div>
                 </div>
                 <div id="candidatePoolGrid" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-4"></div>
+                <div id="candidatePoolExpanderWrap" class="hidden mt-5 text-center">
+                    <button type="button" id="candidatePoolExpanderBtn" onclick="expandCandidatePool()"
+                            class="text-xs font-semibold text-gray-400 hover:text-white px-4 py-2 rounded-xl border border-gray-800 hover:border-gray-600 transition">
+                        Show all matches
+                    </button>
+                </div>
             </div>
         </div>
 
@@ -406,6 +437,41 @@
             <p id="toastArtist" class="text-[11px] text-gray-400 truncate">--</p>
         </div>
         <button onclick="stopPreview()" class="text-gray-400 hover:text-white p-1 text-sm font-bold">&times;</button>
+    </div>
+
+    <!-- Turntable Player Bar (APP-08 Phase 1) -->
+    <div id="turntableBar" class="fixed bottom-6 left-6 z-40 bg-[#161a22]/95 border border-emerald-500/30 rounded-2xl p-4 shadow-2xl backdrop-blur-md flex flex-col gap-3 max-w-md transition-all duration-300 -translate-y-40 opacity-0 pointer-events-none">
+        <div id="ttTracklistPanel" class="hidden max-h-72 overflow-y-auto bg-black/30 border border-gray-800/80 rounded-xl p-2">
+            <p class="text-xs text-gray-500 italic text-center py-3">Loading tracklist…</p>
+        </div>
+        <div class="flex items-center gap-4">
+        <div class="relative w-[4.5rem] h-[4.5rem] shrink-0">
+            <img id="ttLabelArt" src="" class="w-[4.5rem] h-[4.5rem] rounded-full object-cover border border-gray-700" alt="">
+            <div id="ttSpindle" class="absolute inset-0 m-auto w-2.5 h-2.5 rounded-full bg-black/80 border border-gray-600"></div>
+        </div>
+        <div class="flex-1 min-w-0">
+            <p id="ttTrack" class="text-sm font-bold text-white truncate">SpinSleeve Turntable</p>
+            <p id="ttArtist" class="text-xs text-gray-400 truncate">--</p>
+            <div class="flex items-center gap-2 mt-1.5">
+                <span id="ttElapsed" class="text-[10px] font-mono text-gray-500">0:00</span>
+                <div id="ttSeekTrack" onclick="ttSeek(event)" class="flex-1 h-2 rounded-full bg-gray-700/80 cursor-pointer relative overflow-hidden">
+                    <div id="ttProgress" class="absolute inset-y-0 left-0 bg-emerald-400 rounded-full" style="width:0%"></div>
+                </div>
+                <span id="ttDuration" class="text-[10px] font-mono text-gray-500">0:00</span>
+            </div>
+        </div>
+        <div class="flex items-center gap-1 shrink-0">
+            <button onclick="ttPrevious()" class="text-gray-400 hover:text-white p-1 text-base">⏮</button>
+            <button id="ttPlayBtn" onclick="ttTogglePlay()" class="w-11 h-11 rounded-full bg-[#1DB954] hover:bg-[#1ed760] text-black flex items-center justify-center text-sm shadow"><span id="ttPlayIcon">▶</span></button>
+            <button onclick="ttNext()" class="text-gray-400 hover:text-white p-1 text-base">⏭</button>
+            <div class="relative">
+                <button onclick="ttDevicesMenu()" title="Play on another device" class="text-gray-400 hover:text-white p-1 text-base">🔊</button>
+                <div id="ttDeviceMenu" class="absolute bottom-9 right-0 w-56 bg-[#161a22] border border-gray-700 rounded-xl shadow-2xl py-1 hidden z-50 max-h-64 overflow-y-auto"></div>
+            </div>
+            <button onclick="ttToggleTracklist()" title="Show tracklist" class="text-gray-400 hover:text-white p-1 text-base">≣</button>
+            <button onclick="ttHideBar()" class="text-gray-500 hover:text-white p-1 text-sm font-bold ml-1">&times;</button>
+        </div>
+        </div>
     </div>
 
     {% if is_beta %}
@@ -511,6 +577,9 @@
                         </div>
                     </div>
                     <div class="flex items-center gap-2 shrink-0">
+                        <button onclick="spinCurrentModalAlbum()" title="Spin Record" class="w-8 h-8 rounded-full bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/30 flex items-center justify-center transition shadow">
+                            <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19V6l12-3v13M9 19c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zm12-3c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2z"/></svg>
+                        </button>
                         <a id="modalSpotifyLinkMobile" href="#" target="_blank" rel="noopener noreferrer" title="Play on Spotify" class="w-8 h-8 rounded-full bg-[#1DB954] hover:bg-[#1ed760] text-black flex items-center justify-center transition shadow">
                             <svg class="w-4 h-4" viewBox="0 0 24 24" fill="currentColor"><path d="M12 0C5.373 0 0 5.373 0 12s5.373 12 12 12 12-5.373 12-12S18.627 0 12 0zm5.498 17.306c-.218.358-.684.472-1.042.254-2.855-1.745-6.449-2.14-10.684-1.173-.41.093-.816-.164-.91-.573-.093-.41.164-.817.573-.91 4.636-1.06 8.607-.611 11.81 1.35.358.218.472.684.253 1.052zm1.467-3.26c-.275.448-.865.59-1.313.315-3.268-2.008-8.25-2.59-12.115-1.416-.503.153-1.034-.136-1.187-.64-.153-.504.136-1.035.64-1.188 4.414-1.34 9.907-.69 13.66 1.616.448.275.59.865.315 1.313zm.126-3.41c-3.918-2.327-10.37-2.542-14.103-1.408-.6.183-1.238-.157-1.421-.758-.182-.601.157-1.239.758-1.421 4.29-1.303 11.41-1.053 15.908 1.616.539.32.716 1.02.396 1.56-.32.539-1.02.716-1.56.396z"/></svg>
                         </a>
@@ -543,6 +612,10 @@
                 <div id="modalSemanticTags" class="flex flex-wrap items-center justify-center gap-1.5 mt-3 text-center hidden"></div>
 
                 <div class="hidden md:flex w-full mt-3 flex-col gap-2">
+                    <button id="modalSpinBtn" onclick="spinCurrentModalAlbum()" class="w-full py-2.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/30 font-extrabold text-xs flex items-center justify-center gap-2 transition shadow">
+                        <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19V6l12-3v13M9 19c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zm12-3c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2z"/></svg>
+                        <span>Spin Record</span>
+                    </button>
                     <a id="modalSpotifyLink" href="#" target="_blank" rel="noopener noreferrer" class="w-full py-2.5 rounded-xl bg-[#1DB954] hover:bg-[#1ed760] text-black font-extrabold text-xs flex items-center justify-center gap-2 transition shadow">
                         <svg class="w-4 h-4" viewBox="0 0 24 24" fill="currentColor"><path d="M12 0C5.373 0 0 5.373 0 12s5.373 12 12 12 12-5.373 12-12S18.627 0 12 0zm5.498 17.306c-.218.358-.684.472-1.042.254-2.855-1.745-6.449-2.14-10.684-1.173-.41.093-.816-.164-.91-.573-.093-.41.164-.817.573-.91 4.636-1.06 8.607-.611 11.81 1.35.358.218.472.684.253 1.052zm1.467-3.26c-.275.448-.865.59-1.313.315-3.268-2.008-8.25-2.59-12.115-1.416-.503.153-1.034-.136-1.187-.64-.153-.504.136-1.035.64-1.188 4.414-1.34 9.907-.69 13.66 1.616.448.275.59.865.315 1.313zm.126-3.41c-3.918-2.327-10.37-2.542-14.103-1.408-.6.183-1.238-.157-1.421-.758-.182-.601.157-1.239.758-1.421 4.29-1.303 11.41-1.053 15.908 1.616.539.32.716 1.02.396 1.56-.32.539-1.02.716-1.56.396z"/></svg>
                         <span>Play on Spotify</span>
@@ -646,6 +719,7 @@
     </div>
 
     <script>
+        fetch('/beta/api/crate/warm').catch(() => {});
         const ALL_ALBUMS = ({{ albums | tojson }}).filter(a => {
             const aid = (a.album_id || '');
             return !aid.startsWith('am_mock_') && !aid.startsWith('mock_') && !a.is_mock;
@@ -706,6 +780,8 @@
                 }
 
                 if (currentHoverKey !== key) return;
+
+                if (ttActive()) return; // record is spinning: no snippet interference
 
                 if (data && data.preview_url) {
                     activeAudio.src = data.preview_url;
@@ -769,10 +845,10 @@
 
             if (is30d && a.album_plays_display_30d && a.album_plays_tooltip_30d) {
                 const colorClass = trackPlays > 0 ? 'text-amber-400 font-black' : 'text-gray-400 font-bold';
-                return `<div class="absolute top-2 right-2 bg-black/75 backdrop-blur-md rounded-lg px-2 py-0.5 border border-white/10 text-[10px] ${colorClass} select-none" title="${a.album_plays_tooltip_30d}">${a.album_plays_display_30d}</div>`;
+                return `<div class="absolute top-2 right-2 opacity-0 group-hover:opacity-100 transition-opacity duration-200 bg-black/75 backdrop-blur-md rounded-lg px-2 py-0.5 border border-white/10 text-[10px] ${colorClass} select-none" title="${a.album_plays_tooltip_30d}">${a.album_plays_display_30d}</div>`;
             } else if (!is30d && a.album_plays_display && a.album_plays_tooltip) {
                 const colorClass = trackPlays > 0 ? 'text-emerald-400 font-black' : 'text-gray-400 font-bold';
-                return `<div class="absolute top-2 right-2 bg-black/75 backdrop-blur-md rounded-lg px-2 py-0.5 border border-white/10 text-[10px] ${colorClass} select-none" title="${a.album_plays_tooltip}">${a.album_plays_display}</div>`;
+                return `<div class="absolute top-2 right-2 opacity-0 group-hover:opacity-100 transition-opacity duration-200 bg-black/75 backdrop-blur-md rounded-lg px-2 py-0.5 border border-white/10 text-[10px] ${colorClass} select-none" title="${a.album_plays_tooltip}">${a.album_plays_display}</div>`;
             }
 
             if (trackPlays === 0 && normSpins === 0) {
@@ -787,7 +863,7 @@
                 }
                 const label = isNew ? "✨ Newly Added" : "💤 Never Played";
                 const tooltip = isNew ? "Newly added album (0 plays)" : "Never played (0 plays)";
-                return `<div class="absolute top-2 right-2 bg-black/75 backdrop-blur-md rounded-lg px-2 py-0.5 border border-white/10 text-[10px] text-gray-400 font-bold select-none" title="${tooltip}">${label}</div>`;
+                return `<div class="absolute top-2 right-2 opacity-0 group-hover:opacity-100 transition-opacity duration-200 bg-black/75 backdrop-blur-md rounded-lg px-2 py-0.5 border border-white/10 text-[10px] text-gray-400 font-bold select-none" title="${tooltip}">${label}</div>`;
             }
 
             let decimalPlays = normSpins > 0 ? normSpins : trackPlays;
@@ -806,13 +882,13 @@
             const suffix = is30d ? ' (30D)' : '';
             const label = `🔥 ${dispVal} ${Number(dispVal) === 1 ? 'Play' + suffix : 'Plays' + suffix}`;
             const colorClass = trackPlays > 0 || normSpins > 0 ? (is30d ? 'text-amber-400 font-black' : 'text-emerald-400 font-black') : 'text-gray-400 font-bold';
-            return `<div class="absolute top-2 right-2 bg-black/75 backdrop-blur-md rounded-lg px-2 py-0.5 border border-white/10 text-[10px] ${colorClass} select-none" title="${tooltip}">${label}</div>`;
+            return `<div class="absolute top-2 right-2 opacity-0 group-hover:opacity-100 transition-opacity duration-200 bg-black/75 backdrop-blur-md rounded-lg px-2 py-0.5 border border-white/10 text-[10px] ${colorClass} select-none" title="${tooltip}">${label}</div>`;
         }
 
         function getPlatformBadge(a) {
             if (a && a.platform === 'apple_music') {
                 return `
-                    <div class="absolute bottom-2 left-2 bg-black/85 backdrop-blur-md rounded-md px-1.5 py-0.5 border border-rose-500/40 text-[9px] font-bold text-rose-300 flex items-center gap-1 shadow select-none" title="Apple Music Library Record">
+                    <div class="absolute bottom-2 left-2 opacity-0 group-hover:opacity-100 transition-opacity duration-200 bg-black/85 backdrop-blur-md rounded-md px-1.5 py-0.5 border border-rose-500/40 text-[9px] font-bold text-rose-300 flex items-center gap-1 shadow select-none" title="Apple Music Library Record">
                         <svg class="w-2.5 h-2.5 fill-current" viewBox="0 0 170 170">
                             <path d="M150.37 130.25c-2.45 5.66-5.35 10.87-8.71 15.66-4.58 6.53-8.33 11.05-11.22 13.56-4.48 4.12-9.28 6.23-14.42 6.35-3.69 0-8.14-1.05-13.32-3.18-5.19-2.12-9.97-3.17-14.34-3.17-4.58 0-9.49 1.05-14.75 3.17-5.26 2.13-9.5 3.24-12.74 3.35-4.35.13-9.16-1.9-14.42-6.08-3.7-3.04-7.69-7.85-11.97-14.42-6.19-9.5-11.13-20.25-14.82-32.25-3.69-12-5.54-23.47-5.54-34.42 0-14.53 3.69-26.69 11.07-36.48 7.38-9.79 16.71-14.79 27.99-15 4.88 0 10.15 1.25 15.81 3.75 5.66 2.5 9.4 3.78 11.23 3.84 1.48 0 5.46-1.37 11.94-4.11 6.48-2.74 11.9-3.98 16.27-3.72 12.06.64 21.64 4.88 28.74 12.73-10.42 6.3-15.54 15-15.36 26.11.19 8.78 3.52 16.08 10 21.9 6.48 5.82 14.17 9.07 23.08 9.75-2.02 6.13-4.57 12.19-7.67 18.17M119.22 33.19c0-7.23 2.65-13.9 7.95-20.02 5.3-6.12 11.83-9.84 19.59-11.17.65 6.47-.94 12.83-4.77 19.08-3.83 6.25-9.61 10.59-17.34 13.02-.91-.3-1.63-.5-2.16-.6-2.18-.72-3.27-1.38-3.27-1.31"/>
                         </svg>
@@ -835,13 +911,14 @@
                 return;
             }
 
-            grid.innerHTML = toShow.map(a => `
+            grid.innerHTML = toShow.map((a, index) => `
                 <div class="group relative flex flex-col cursor-pointer"
                      onmouseenter="onCardHover('${a.album_artist_name.replace(/'/g, "\\'")}', '${a.album_name.replace(/'/g, "\\'")}', '${a.album_url}', this)"
                      onmouseleave="onCardLeave(this)">
                     <div class="aspect-square w-full rounded-2xl overflow-hidden bg-gray-900 border-2 border-dashed border-amber-500/40 group-hover:border-amber-400/70 shadow-[0_10px_25px_-5px_rgba(245,158,11,0.15)] transition duration-300 group-hover:scale-[1.03] relative flex items-center justify-center">
                         ${a.album_image_url && a.album_image_url.startsWith('http') ? `
                             <img src="${a.album_image_url}" alt="${a.album_name}" class="w-full h-full object-cover opacity-90 group-hover:opacity-100 transition">
+                            ${getSpinBadge('unowned', index)}
                         ` : `
                             <div class="w-full h-full flex flex-col items-center justify-center bg-gradient-to-br from-amber-950/40 via-gray-900 to-gray-950 p-4 text-center">
                                 <div class="w-14 h-14 mb-2 text-amber-400 opacity-90">
@@ -851,11 +928,11 @@
                             </div>
                         `}
 
-                        <div class="absolute top-2 left-2 bg-amber-500/20 text-amber-300 backdrop-blur-md rounded-lg px-2 py-0.5 border border-amber-500/30 text-[10px] font-bold select-none flex items-center gap-1 shadow">
+                        <div class="absolute top-2 left-2 opacity-0 group-hover:opacity-100 transition-opacity duration-200 bg-amber-500/20 text-amber-300 backdrop-blur-md rounded-lg px-2 py-0.5 border border-amber-500/30 text-[10px] font-bold select-none flex items-center gap-1 shadow">
                             ✨ Streamed
                         </div>
 
-                        <div class="absolute top-2 right-2 bg-black/75 backdrop-blur-md rounded-lg px-2 py-0.5 border border-white/10 text-[10px] text-amber-200 select-none">
+                        <div class="absolute top-2 right-2 opacity-0 group-hover:opacity-100 transition-opacity duration-200 bg-black/75 backdrop-blur-md rounded-lg px-2 py-0.5 border border-white/10 text-[10px] text-amber-200 select-none">
                             🔥 ${a.play_count} ${a.play_count === 1 ? 'Play' : 'Plays'}
                         </div>
 
@@ -878,6 +955,10 @@
                     </div>
                 </div>
             `).join('');
+        }
+
+        function expandCandidatePool() {
+            renderCandidatePool(currentCandidateAlbums || [], true);
         }
 
         function onUnownedFilterChange() {
@@ -1038,7 +1119,7 @@
                      onclick='window.location.href = "/album/${a.album_id}"'>
                     <div class="aspect-square w-full rounded-2xl overflow-hidden bg-gray-900 border border-gray-800/80 sleeve-shadow transition duration-300 group-hover:scale-[1.03] group-hover:border-gray-700 relative">
                         <img src="${a.album_image_url}" alt="${a.album_name}" class="w-full h-full object-cover">
-                        <div class="absolute bottom-2 left-2 bg-black/75 backdrop-blur-md rounded-lg w-8 h-8 flex items-center justify-center border border-white/10 shadow cursor-pointer hover:bg-emerald-600 hover:text-black text-white text-xs" title="Play Full Album (SpinSleeve Turntable)" onclick="event.stopPropagation(); window.location.href = '/album/${a.album_id}?play=1'">▶</div>
+                        ${getSpinBadge('crate', index)}
                         ${a.has_gatefold ? `
                             <div class="absolute top-2 left-2 bg-black/75 backdrop-blur-md rounded-lg p-1.5 border border-white/10 shadow cursor-pointer hover:bg-black/95" title="Quick-glance Liner Notes (modal)" onclick="event.stopPropagation(); openGatefold(filteredAlbums[${index}])">
                                 {{ gatefold_icon | safe }}
@@ -1059,6 +1140,10 @@
                     </div>
                 </div>
             `).join('');
+        }
+
+        function expandCandidatePool() {
+            renderCandidatePool(currentCandidateAlbums || [], true);
         }
 
         let currentPlatformFilter = 'all';
@@ -1331,6 +1416,21 @@
 
             const descEl = document.getElementById("modalDescription");
             descEl.innerText = album.album_description || "No archival liner notes found for this release yet.";
+            if (album.is_discovery) {
+                descEl.innerText = "✍️ Writing liner notes…";
+                try {
+                    const nPrefix = window.location.pathname.startsWith('/beta') ? '/beta' : '';
+                    const nRes = await fetch(`${nPrefix}/api/crate/vibe-discovery/notes?album_id=${encodeURIComponent(album.album_id || '')}&album_name=${encodeURIComponent(album.album_name || '')}&artist_name=${encodeURIComponent(album.album_artist_name || '')}`);
+                    const nData = await nRes.json();
+                    if (currentModalAlbum && currentModalAlbum.album_id === album.album_id) {
+                        descEl.innerText = nData.notes || "Liner notes unavailable for this discovery yet — save it to the crate to enrich it.";
+                    }
+                } catch (e) {
+                    if (currentModalAlbum && currentModalAlbum.album_id === album.album_id) {
+                        descEl.innerText = "Liner notes unavailable for this discovery yet — save it to the crate to enrich it.";
+                    }
+                }
+            }
 
             const personnelEl = document.getElementById("modalPersonnel");
             if (album.personnel && album.personnel.length > 0) {
@@ -1340,7 +1440,11 @@
                 document.getElementById("modalPersonnelSection").classList.add("hidden");
             }
 
+            if (album.is_discovery) {
+                document.getElementById("modalMetaInfo").innerText = `${album.release_year || 'Unknown Year'} • ${album.album_tracks_total || 0} tracks • 🔍 Beyond the Crate`;
+            } else {
             document.getElementById("modalMetaInfo").innerText = `${album.release_year || 'Unknown Year'} • ${album.album_tracks_total || 0} tracks • ${album.album_track_plays || 0} total plays`;
+            }
             
             // Fetch 12" gatefold tracklisting (APP-01)
             if (sidesContainer) {
@@ -1894,6 +1998,7 @@
 
                         <div class="aspect-square w-full rounded-2xl overflow-hidden bg-gray-900 border border-gray-800/80 mb-4 sleeve-shadow relative">
                             <img src="${a.album_image_url}" alt="${a.album_name}" class="w-full h-full object-cover group-hover:scale-105 transition duration-300">
+                            ${getSpinBadge('spotlight', i)}
                             ${getAlbumPlayBadge(a)}
                             ${getPlatformBadge(a)}
                             <div class="audio-pulse hidden absolute bottom-2 right-2 bg-black/80 backdrop-blur-md rounded-full px-2 py-1 flex items-end gap-0.5 h-4 border border-emerald-500/40">
@@ -1919,28 +2024,44 @@
             }).join('');
         }
 
-        function renderCandidatePool(albums) {
+        const CANDIDATE_POOL_CAP = 12;
+
+        function renderCandidatePool(albums, showAll = false) {
             currentCandidateAlbums = albums;
             const grid = document.getElementById('candidatePoolGrid');
             if (!grid) return;
             const subtext = document.getElementById('candidateSubtext');
             if (subtext) subtext.innerText = `${albums.length} more matching records`;
 
+            const expanderWrap = document.getElementById('candidatePoolExpanderWrap');
+            const expanderBtn = document.getElementById('candidatePoolExpanderBtn');
+
             if (albums.length === 0) {
                 grid.innerHTML = '<div class="col-span-full py-6 text-center text-gray-600 text-xs">No further candidate records in this pool.</div>';
+                if (expanderWrap) expanderWrap.classList.add('hidden');
                 return;
             }
 
-            grid.innerHTML = albums.map((a, index) => `
+            const visibleAlbums = showAll ? albums : albums.slice(0, CANDIDATE_POOL_CAP);
+            if (expanderWrap && expanderBtn) {
+                if (!showAll && albums.length > CANDIDATE_POOL_CAP) {
+                    expanderBtn.innerText = `Show all ${albums.length} matches`;
+                    expanderWrap.classList.remove('hidden');
+                } else {
+                    expanderWrap.classList.add('hidden');
+                }
+            }
+
+            grid.innerHTML = visibleAlbums.map((a, index) => `
                 <div class="group relative flex flex-col cursor-pointer"
                      onmouseenter="onCardHover('${a.album_artist_name.replace(/'/g, "\\'")}', '${a.album_name.replace(/'/g, "\\'")}', '${a.album_url}', this)"
                      onmouseleave="onCardLeave(this)"
-                     onclick='openGatefold(currentCandidateAlbums[${index}])'>
+                     onclick='window.location.href = "/album/${a.album_id}"'>
                     <div class="aspect-square w-full rounded-2xl overflow-hidden bg-gray-900 border border-gray-800/80 sleeve-shadow transition duration-300 group-hover:scale-[1.03] group-hover:border-gray-700 relative">
                         <img src="${a.album_image_url}" alt="${a.album_name}" class="w-full h-full object-cover">
-                        <div class="absolute bottom-2 left-2 bg-black/75 backdrop-blur-md rounded-lg w-8 h-8 flex items-center justify-center border border-white/10 shadow cursor-pointer hover:bg-emerald-600 hover:text-black text-white text-xs" title="Play Full Album (SpinSleeve Turntable)" onclick="event.stopPropagation(); window.location.href = '/album/${a.album_id}?play=1'">▶</div>
+                        ${getSpinBadge('vibe', index)}
                         ${a.has_gatefold ? `
-                            <div class="absolute top-2 left-2 bg-black/75 backdrop-blur-md rounded-lg p-1.5 border border-white/10 shadow" title="12\" Gatefold Liner Notes Available">
+                            <div class="absolute top-2 left-2 opacity-0 group-hover:opacity-100 transition-opacity duration-200 bg-black/75 backdrop-blur-md rounded-lg p-1.5 border border-white/10 shadow" title="12\" Gatefold Liner Notes Available">
                                 {{ gatefold_icon | safe }}
                             </div>
                         ` : ''}
@@ -1964,9 +2085,146 @@
             `).join('');
         }
 
+        function expandCandidatePool() {
+            renderCandidatePool(currentCandidateAlbums || [], true);
+        }
+
         let isVibeSearchActive = false;
         let lastVibeResults = [];
         let lastVibeIntent = null;
+        let lastVibeMeta = null;
+        let hasSuccessfulDigThisSession = false;
+        let presetActiveIdx = -1;
+        let discoveryResolvedQuery = null;
+        let discoveryRequestToken = 0;
+
+        function openPresetDropdown() {
+            const dd = document.getElementById("vibePresetDropdown");
+            const inputEl = document.getElementById("vibeSearchInput");
+            if (!dd || !inputEl) return;
+            dd.classList.remove("hidden");
+            inputEl.setAttribute("aria-expanded", "true");
+            presetActiveIdx = -1;
+        }
+
+        function closePresetDropdown() {
+            const dd = document.getElementById("vibePresetDropdown");
+            const inputEl = document.getElementById("vibeSearchInput");
+            if (dd) dd.classList.add("hidden");
+            if (inputEl) inputEl.setAttribute("aria-expanded", "false");
+            presetActiveIdx = -1;
+        }
+
+        function onVibeInputFocus() {
+            const inputEl = document.getElementById("vibeSearchInput");
+            if (inputEl && !inputEl.value.trim()) {
+                openPresetDropdown();
+            }
+        }
+
+        function onVibeInputChange() {
+            const inputEl = document.getElementById("vibeSearchInput");
+            const clearBtn = document.getElementById("vibeClearBtn");
+            const hasText = Boolean(inputEl && inputEl.value.trim());
+            if (clearBtn) clearBtn.classList.toggle("hidden", !hasText);
+            if (hasText) {
+                closePresetDropdown();
+            } else {
+                openPresetDropdown();
+            }
+        }
+
+        function onVibeInputKeydown(event) {
+            const dd = document.getElementById("vibePresetDropdown");
+            const isOpen = dd && !dd.classList.contains("hidden");
+            if (event.key === "Escape") {
+                closePresetDropdown();
+                return;
+            }
+            if (isOpen && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
+                event.preventDefault();
+                const opts = Array.from(dd.querySelectorAll(".vibe-preset-opt"));
+                if (!opts.length) return;
+                presetActiveIdx = event.key === "ArrowDown"
+                    ? (presetActiveIdx + 1) % opts.length
+                    : (presetActiveIdx - 1 + opts.length) % opts.length;
+                opts.forEach((el, i) => el.classList.toggle("ring-1", i === presetActiveIdx));
+                opts.forEach((el, i) => el.classList.toggle("ring-emerald-500", i === presetActiveIdx));
+                return;
+            }
+            if (event.key === "Enter") {
+                if (isOpen && presetActiveIdx >= 0) {
+                    const opts = Array.from(dd.querySelectorAll(".vibe-preset-opt"));
+                    if (opts[presetActiveIdx]) {
+                        event.preventDefault();
+                        applyVibeChip(opts[presetActiveIdx].dataset.prompt);
+                        return;
+                    }
+                }
+                closePresetDropdown();
+                executeVibeSearch();
+            }
+        }
+
+        function renderInsightsPopover() {
+            const row = document.getElementById("vibeInsightsRow");
+            const btn = document.getElementById("vibeInsightsBtn");
+            const icon = document.getElementById("vibeInsightsIcon");
+            const pop = document.getElementById("vibeInsightsPopover");
+            if (!row || !btn || !icon || !pop) return;
+
+            if (!isVibeSearchActive || !lastVibeMeta) {
+                row.classList.add("hidden");
+                pop.classList.add("hidden");
+                btn.setAttribute("aria-expanded", "false");
+                return;
+            }
+
+            row.classList.remove("hidden");
+            const isFallback = Boolean(lastVibeMeta.fallback);
+            icon.textContent = isFallback ? "⚠" : "ⓘ";
+            btn.classList.toggle("text-amber-400", isFallback);
+            btn.classList.toggle("text-gray-400", !isFallback);
+            btn.setAttribute("aria-label", isFallback ? "Ranked with the backup engine this time" : "View dig insights");
+            btn.title = isFallback ? "Ranked with the backup engine this time" : "View dig insights";
+
+            const intent = lastVibeIntent || {};
+            const chips = [];
+            if (intent.label) chips.push(`<span class="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 font-bold border border-emerald-500/30">🏷️ ${intent.label}</span>`);
+            if (intent.decade_range) chips.push(`<span class="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 font-bold border border-emerald-500/30">📼 ${intent.decade_range[0]}s</span>`);
+            if (intent.telemetry_scope) chips.push(`<span class="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 font-bold border border-emerald-500/30">🔥 ${intent.telemetry_scope}</span>`);
+            if (intent.critical_acclaim) chips.push(`<span class="px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 font-bold border border-amber-500/30">⭐ Acclaimed</span>`);
+            if (intent.intensity_mode) chips.push(`<span class="px-2 py-0.5 rounded bg-rose-500/20 text-rose-300 font-bold border border-rose-500/30">⚡ ${intent.intensity_mode}</span>`);
+            if (intent.macro_genres && intent.macro_genres.length > 0) chips.push(`<span class="px-2 py-0.5 rounded bg-purple-500/20 text-purple-300 font-bold border border-purple-500/30">🎵 ${intent.macro_genres.join(', ')}</span>`);
+            if (intent.artist) chips.push(`<span class="px-2 py-0.5 rounded bg-blue-500/20 text-blue-300 font-bold border border-blue-500/30">👤 ${intent.artist}</span>`);
+
+            const engineLine = lastVibeMeta.engine
+                ? `Engine: <span class="text-white font-mono">${lastVibeMeta.engine}${lastVibeMeta.cached ? ' · cached' : ''}</span>`
+                : '';
+            const queryLine = intent.clean_vibe_query
+                ? `<div class="text-gray-400">Expanded query: <span class="italic text-gray-200">"${intent.clean_vibe_query}"</span></div>`
+                : '';
+            const fallbackLine = isFallback
+                ? `<div class="p-2 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-300">⚠ Ranked with the backup engine — precise vibe matching was briefly unavailable${lastVibeMeta.fallback_reason ? ` <span class="block text-[10px] text-amber-400/80 font-mono mt-0.5">${lastVibeMeta.fallback_reason}</span>` : ''}</div>`
+                : '';
+
+            pop.innerHTML = `
+                <div class="font-bold text-emerald-400">Matched intent</div>
+                ${chips.length ? `<div class="flex flex-wrap gap-1.5">${chips.join('')}</div>` : '<div class="text-gray-500">Semantic vector match</div>'}
+                ${queryLine}
+                ${engineLine ? `<div class="text-gray-400">${engineLine}</div>` : ''}
+                ${fallbackLine}
+            `;
+        }
+
+        function toggleInsightsPopover(forceState) {
+            const pop = document.getElementById("vibeInsightsPopover");
+            const btn = document.getElementById("vibeInsightsBtn");
+            if (!pop || !btn) return;
+            const open = (forceState === undefined) ? pop.classList.contains("hidden") : Boolean(forceState);
+            pop.classList.toggle("hidden", !open);
+            btn.setAttribute("aria-expanded", open ? "true" : "false");
+        }
 
         async function executeVibeSearch() {
             const inputEl = document.getElementById("vibeSearchInput");
@@ -1977,42 +2235,47 @@
                 return;
             }
 
+            closePresetDropdown();
+            toggleInsightsPopover(false);
+
             const digBtn = document.getElementById("vibeDigBtn");
             const clearBtn = document.getElementById("vibeClearBtn");
             if (digBtn) digBtn.innerHTML = `<span>⏳ Digging...</span>`;
             if (clearBtn) clearBtn.classList.remove("hidden");
 
             try {
-                const rerankOn = document.getElementById("vibeRerankToggle")?.checked;
-                const modeParam = rerankOn ? "&mode=rerank" : "";
-                const res = await fetch(`/beta/api/crate/vibe-search?q=${encodeURIComponent(query)}&limit=48${modeParam}`);
+                const res = await fetch(`/beta/api/crate/vibe-search?q=${encodeURIComponent(query)}&limit=48`);
                 const data = await res.json();
 
                 if (data.results && data.results.length > 0) {
                     isVibeSearchActive = true;
+                    hasSuccessfulDigThisSession = true;
                     lastVibeResults = data.results;
                     lastVibeIntent = data.detected_intent || null;
+                    lastVibeMeta = {
+                        engine: data.engine || null,
+                        cached: Boolean(data.cached),
+                        fallback: Boolean(data.fallback),
+                        fallback_reason: data.fallback_reason || null,
+                    };
 
-                    // Display intent banner
-                    const banner = document.getElementById("vibeIntentBanner");
-                    const badgesContainer = document.getElementById("vibeIntentBadges");
-                    if (banner && badgesContainer && data.detected_intent) {
-                        const intent = data.detected_intent;
-                        const chips = [];
-                        if (intent.label) chips.push(`<span class="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 font-bold border border-emerald-500/30">🏷️ ${intent.label}</span>`);
-                        if (intent.decade_range) chips.push(`<span class="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 font-bold border border-emerald-500/30">📼 ${intent.decade_range[0]}s</span>`);
-                        if (intent.telemetry_scope) chips.push(`<span class="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 font-bold border border-emerald-500/30">🔥 ${intent.telemetry_scope}</span>`);
-                        if (intent.critical_acclaim) chips.push(`<span class="px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 font-bold border border-amber-500/30">⭐ Acclaimed</span>`);
-                        if (intent.intensity_mode) chips.push(`<span class="px-2 py-0.5 rounded bg-rose-500/20 text-rose-300 font-bold border border-rose-500/30">⚡ ${intent.intensity_mode}</span>`);
-                        if (intent.macro_genres && intent.macro_genres.length > 0) chips.push(`<span class="px-2 py-0.5 rounded bg-purple-500/20 text-purple-300 font-bold border border-purple-500/30">🎵 ${intent.macro_genres.join(', ')}</span>`);
-                        if (intent.artist) chips.push(`<span class="px-2 py-0.5 rounded bg-blue-500/20 text-blue-300 font-bold border border-blue-500/30">👤 ${intent.artist}</span>`);
-                        if (intent.clean_vibe_query) chips.push(`<span class="text-gray-300 italic">"${intent.clean_vibe_query}"</span>`);
-                        if (data.engine) chips.push(`<span class="px-2 py-0.5 rounded bg-gray-800/80 text-gray-300 border border-gray-700/60" title="Search engine that served this result">🤖 ${data.engine}${data.cached ? ' · cached' : ''}</span>`);
-                        if (data.fallback) chips.push(`<span class="px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/30" title="${data.fallback_reason || 'LLM unavailable'}">⚠️ LLM fallback</span>`);
+                    renderInsightsPopover();
 
-                        badgesContainer.innerHTML = `<span class="font-bold text-emerald-400">🔮 Matched Vibe:</span> ${chips.join(' ')}`;
-                        banner.classList.remove("hidden");
-                    }
+                    // Re-arm Beyond the Crate row (collapsed by default below Spotlight)
+                    discoveryResolvedQuery = null;
+                    discoveryRequestToken++;
+                    lastDiscoveryResults = [];
+                    const discSection = document.getElementById("discoverySection");
+                    const discSubtext = document.getElementById("discoverySubtext");
+                    const discBadge = document.getElementById("discoveryCountBadge");
+                    const discSpot = document.getElementById("discoverySpotlightContainer");
+                    const discGrid = document.getElementById("discoveryContainer");
+                    if (discSection) discSection.classList.remove("hidden");
+                    if (discSubtext) discSubtext.innerText = `Expand to hunt for real Spotify albums matching "${query}"`;
+                    if (discBadge) discBadge.classList.add("hidden");
+                    if (discSpot) discSpot.innerHTML = "";
+                    if (discGrid) discGrid.innerHTML = "";
+                    toggleDiscoverySection(false);
 
                     const poolText = document.getElementById('poolCountText');
                     if (poolText) poolText.innerText = `${data.results.length} Vibe Matches for "${query}"`;
@@ -2020,8 +2283,10 @@
                     const topPicks = data.results.slice(0, 3);
                     const remainingPool = data.results.slice(3, 48);
                     renderSpotlight(topPicks);
-                    renderCandidatePool(remainingPool);
+                    renderCandidatePool(remainingPool, false);
                 } else {
+                    const discSection = document.getElementById("discoverySection");
+                    if (discSection) discSection.classList.add("hidden");
                     alert(`No records in your crate matched vibe "${query}". Try another description!`);
                 }
             } catch (err) {
@@ -2035,6 +2300,7 @@
             const inputEl = document.getElementById("vibeSearchInput");
             if (inputEl) {
                 inputEl.value = promptText;
+                closePresetDropdown();
                 executeVibeSearch();
             }
         }
@@ -2043,13 +2309,221 @@
             isVibeSearchActive = false;
             lastVibeResults = [];
             lastVibeIntent = null;
+            lastVibeMeta = null;
+            discoveryResolvedQuery = null;
+            discoveryRequestToken++;
+            lastDiscoveryResults = [];
             const inputEl = document.getElementById("vibeSearchInput");
             if (inputEl) inputEl.value = '';
             const clearBtn = document.getElementById("vibeClearBtn");
             if (clearBtn) clearBtn.classList.add("hidden");
-            const banner = document.getElementById("vibeIntentBanner");
-            if (banner) banner.classList.add("hidden");
+            renderInsightsPopover();
+            const discSection = document.getElementById("discoverySection");
+            if (discSection) discSection.classList.add("hidden");
+            toggleDiscoverySection(false);
+            const discCountBadge = document.getElementById("discoveryCountBadge");
+            if (discCountBadge) discCountBadge.classList.add("hidden");
+            const discSpot = document.getElementById("discoverySpotlightContainer");
+            const discGrid = document.getElementById("discoveryContainer");
+            if (discSpot) discSpot.innerHTML = "";
+            if (discGrid) discGrid.innerHTML = "";
             runRecommender();
+        }
+
+        async function executeVibeDiscovery() {
+            const inputEl = document.getElementById("vibeSearchInput");
+            if (!inputEl) return;
+            const query = inputEl.value.trim();
+            if (!query) return;
+
+            const token = ++discoveryRequestToken;
+            const discSpot = document.getElementById("discoverySpotlightContainer");
+            const discContainer = document.getElementById("discoveryContainer");
+            const discSubtext = document.getElementById("discoverySubtext");
+
+            const DIG_MESSAGES = [
+                "Flipping the crate\u2026",
+                "Dropping the needle\u2026",
+                "Digging through the stacks\u2026",
+                "Blowing dust off the sleeve\u2026",
+                "Reading the liner notes\u2026",
+                "Skipping to the B-side\u2026",
+                "Cratedust everywhere\u2026",
+                "Lining up the sleeves\u2026",
+            ];
+            const digMsg = () => `${String.fromCodePoint(0x1F50D)} ${DIG_MESSAGES[Math.floor(Math.random() * DIG_MESSAGES.length)]}`;
+
+            if (discSpot) discSpot.innerHTML = "";
+            if (discContainer) discContainer.innerHTML = `<div class="col-span-full py-10 text-center text-indigo-400 text-xs animate-pulse">${digMsg()}</div>`;
+
+            try {
+                let data = null;
+                let polls = 0;
+                while (true) {
+                    const res = await fetch(`/beta/api/crate/vibe-discovery?q=${encodeURIComponent(query)}&limit=12&rerank=1`);
+                    if (token !== discoveryRequestToken) return;
+                    data = await res.json();
+                    if (res.status !== 202 || !data.pending || polls >= 8) break;
+                    polls++;
+                    if (discContainer) discContainer.innerHTML = `<div class="col-span-full py-10 text-center text-indigo-400 text-xs animate-pulse">${digMsg()}</div>`;
+                    await new Promise(r => setTimeout(r, 1000));
+                    if (token !== discoveryRequestToken) return;
+                }
+                if (data.pending) {
+                    if (discContainer) discContainer.innerHTML = `<div class="col-span-full py-10 text-center text-gray-400 text-xs">Still digging \u2014 the hunt is taking longer than expected. Try again in a moment.</div>`;
+                    return;
+                }
+                discoveryResolvedQuery = query;
+                if (data.crate_fallback) {
+                    const chip = data.banner || "Discovery unavailable \u2014 showing crate matches";
+                    if (discSubtext) discSubtext.innerText = chip;
+                    if (discContainer) discContainer.innerHTML = `<div class="col-span-full py-6 px-4 text-center text-amber-300 text-xs bg-amber-500/10 border border-amber-500/30 rounded-2xl">${String.fromCodePoint(0x1F50D)} ${chip}</div>`;
+                    return;
+                }
+                lastDiscoveryResults = data.results || [];
+
+                if (data.results && data.results.length > 0) {
+                    const yld = (data.yield !== undefined) ? ` (yield: ${(data.yield * 100).toFixed(0)}%)` : '';
+                    if (discSubtext) discSubtext.innerText = `Found ${data.results.length} discovered albums${yld}`;
+                    const countBadge = document.getElementById("discoveryCountBadge");
+                    if (countBadge) { countBadge.innerText = `${data.results.length} albums`; countBadge.classList.remove("hidden"); }
+
+                    const topThree = data.results.slice(0, 3);
+                    const rest = data.results.slice(3, 12);
+
+                    if (discSpot) {
+                        discSpot.innerHTML = topThree.map((r, idx) => `
+                            <div class="group relative flex flex-col cursor-pointer bg-[#12161d] rounded-2xl p-3 border border-indigo-500/30 hover:border-indigo-400/70 transition shadow-lg"
+                                 onmouseenter="onCardHoverIdx(${idx}, this)"
+                                 onmouseleave="onCardLeave(this)"
+                                 onclick='openDiscoveryAlbum(${idx})'>
+                                <div class="aspect-square w-full rounded-xl overflow-hidden bg-gray-900 relative">
+                                    <img src="${r.album_image_url || '/static/images/default_cover.png'}" alt="${r.album_name}" class="w-full h-full object-cover group-hover:scale-[1.03] transition duration-300">
+                                    <div class="absolute top-2 left-2 opacity-0 group-hover:opacity-100 transition-opacity duration-200 bg-indigo-500/85 backdrop-blur-md rounded-lg px-1.5 py-1 border border-white/10 shadow text-[10px] font-bold text-white select-none" title="Discovered beyond your crate">🔍</div>
+                                    <div class="audio-pulse hidden absolute bottom-2 right-2 bg-black/80 backdrop-blur-md rounded-full px-2 py-1 flex items-end gap-0.5 h-4 border border-emerald-500/40">
+                                        <span class="w-0.5 bg-emerald-400 wave-bar"></span>
+                                        <span class="w-0.5 bg-emerald-400 wave-bar"></span>
+                                        <span class="w-0.5 bg-emerald-400 wave-bar"></span>
+                                    </div>
+                                </div>
+                                <div class="mt-3 px-0.5">
+                                    <h4 class="text-sm font-black text-white truncate group-hover:text-indigo-400 transition" title="${r.album_name}">${r.album_name}</h4>
+                                    <p class="text-xs text-gray-400 truncate" title="${r.album_artist_name}">${r.album_artist_name || ''}</p>
+                                    <p class="text-[11px] text-indigo-300/90 italic line-clamp-2 mt-1" title="${r.llm_reason || ''}">${r.llm_reason || r.release_year || ''}</p>
+                                </div>
+                            </div>
+                        `).join('');
+                    }
+
+                    if (discContainer) {
+                        discContainer.innerHTML = rest.map((r, offset) => {
+                            const idx = offset + 3;
+                            return `
+                            <div class="group relative flex flex-col cursor-pointer"
+                                 onmouseenter="onCardHoverIdx(${idx}, this)"
+                                 onmouseleave="onCardLeave(this)"
+                                 onclick='openDiscoveryAlbum(${idx})'>
+                                <div class="aspect-square w-full rounded-2xl overflow-hidden bg-gray-900 border border-indigo-500/40 sleeve-shadow transition duration-300 group-hover:scale-[1.03] group-hover:border-indigo-500/70 relative">
+                                    <img src="${r.album_image_url || '/static/images/default_cover.png'}" alt="${r.album_name}" class="w-full h-full object-cover">
+                                    <div class="absolute top-2 left-2 opacity-0 group-hover:opacity-100 transition-opacity duration-200 bg-indigo-500/85 backdrop-blur-md rounded-lg px-1.5 py-1 border border-white/10 shadow text-[10px] font-bold text-white select-none" title="Discovered beyond your crate">🔍</div>
+                                    <div class="audio-pulse hidden absolute bottom-2 right-2 bg-black/80 backdrop-blur-md rounded-full px-2 py-1 flex items-end gap-0.5 h-4 border border-emerald-500/40">
+                                        <span class="w-0.5 bg-emerald-400 wave-bar"></span>
+                                        <span class="w-0.5 bg-emerald-400 wave-bar"></span>
+                                        <span class="w-0.5 bg-emerald-400 wave-bar"></span>
+                                    </div>
+                                </div>
+                                <div class="mt-2.5 px-0.5">
+                                    <h4 class="text-xs font-bold text-white truncate group-hover:text-indigo-400 transition" title="${r.album_name}">${r.album_name}</h4>
+                                    <p class="text-[11px] text-gray-400 truncate" title="${r.album_artist_name}">${r.album_artist_name || ''}</p>
+                                    <p class="text-[10px] text-indigo-300/80 italic truncate mt-0.5" title="${r.llm_reason}">${r.llm_reason || r.release_year || ''}</p>
+                                </div>
+                            </div>`;
+                        }).join('');
+                    }
+                } else {
+                    if (discContainer) discContainer.innerHTML = `<div class="col-span-full py-10 text-center text-gray-400 text-xs">Couldn't ground enough real albums for this vibe — try a different phrasing.</div>`;
+                }
+            } catch (err) {
+                if (token !== discoveryRequestToken) return;
+                console.error("Discovery error:", err);
+                if (discContainer) discContainer.innerHTML = `<div class="col-span-full py-10 text-center text-rose-400 text-xs">Discovery search failed. Please try again.</div>`;
+            }
+        }
+
+        let lastDiscoveryResults = [];
+
+        function openDiscoveryAlbum(idx) {
+            const album = (lastDiscoveryResults || [])[idx];
+            if (album) openGatefold(album);
+        }
+
+        function onCardHoverIdx(idx, cardEl) {
+            const a = (lastDiscoveryResults || [])[idx];
+            if (a) onCardHover(a.album_artist_name, a.album_name, a.album_url, cardEl);
+        }
+
+        function toggleDiscoverySection(forceState) {
+            const body = document.getElementById("discoveryBody");
+            const chevron = document.getElementById("discoveryChevron");
+            const toggleBtn = document.getElementById("discoveryToggleBtn");
+            if (!body) return;
+            const expand = (forceState === undefined) ? body.classList.contains("hidden") : Boolean(forceState);
+            body.classList.toggle("hidden", !expand);
+            if (chevron) chevron.style.transform = expand ? "rotate(180deg)" : "rotate(0deg)";
+            if (toggleBtn) toggleBtn.setAttribute("aria-expanded", expand ? "true" : "false");
+
+            if (expand && forceState === undefined) {
+                const currentQuery = (document.getElementById("vibeSearchInput")?.value || "").trim();
+                if (currentQuery && discoveryResolvedQuery !== currentQuery) {
+                    executeVibeDiscovery();
+                }
+            }
+        }
+
+        // First-visit preset auto-open + global Esc / outside-click / 'i' shortcut
+        document.addEventListener("DOMContentLoaded", () => {
+            const inputEl = document.getElementById("vibeSearchInput");
+            if (inputEl && !hasSuccessfulDigThisSession && !inputEl.value.trim()) {
+                openPresetDropdown();
+            }
+        });
+        document.addEventListener("click", (e) => {
+            const inputEl = document.getElementById("vibeSearchInput");
+            const dd = document.getElementById("vibePresetDropdown");
+            if (dd && inputEl && !dd.contains(e.target) && e.target !== inputEl) {
+                closePresetDropdown();
+            }
+            const pop = document.getElementById("vibeInsightsPopover");
+            const insBtn = document.getElementById("vibeInsightsBtn");
+            if (pop && insBtn && !pop.contains(e.target) && !insBtn.contains(e.target)) {
+                toggleInsightsPopover(false);
+            }
+        });
+        document.addEventListener("keydown", (e) => {
+            if (e.key === "Escape") {
+                closePresetDropdown();
+                toggleInsightsPopover(false);
+            } else if (e.key === "i" && !e.metaKey && !e.ctrlKey && !e.altKey) {
+                const tag = (document.activeElement?.tagName || "").toLowerCase();
+                if (tag !== "input" && tag !== "textarea" && isVibeSearchActive) {
+                    toggleInsightsPopover();
+                }
+            }
+        });
+
+        async function saveDiscoveredAlbum(albumId, albumName) {
+            try {
+                const res = await fetch(`/api/save-album/${albumId}`, { method: 'POST' });
+                const data = await res.json();
+                if (data.status === 'success') {
+                    alert(`Successfully saved '${albumName}' to your library!`);
+                } else {
+                    alert(`Failed to save album: ${data.message || 'unknown error'}`);
+                }
+            } catch (err) {
+                console.error("Save album error:", err);
+                alert("Failed to save album due to a network error.");
+            }
         }
 
         window.addEventListener("scroll", () => {
@@ -2274,6 +2748,324 @@
             }
         }
         {% endif %}
+
+        // ===================== Turntable Player (APP-08 Phase 1) =====================
+        const TT = {
+            player: null, deviceId: null, ready: false, premium: false,
+            currentUri: '', lastState: null, albumId: '', trackUris: [],
+            activeDeviceId: null, stateTimer: null
+        };
+        const TT_PREFIX = window.location.pathname.startsWith('/beta') ? '/beta' : '';
+
+        window.onSpotifyWebPlaybackSDKReady = () => {
+            fetch(`${TT_PREFIX}/api/turntable/token`).then(r => (r.ok ? r.json() : null)).then(data => {
+                if (!data || !data.access_token) return; // stay preview-only
+                const player = new Spotify.Player({
+                    name: 'SpinSleeve Turntable',
+                    volume: 0.8,
+                    getOAuthToken: cb => {
+                        fetch(`${TT_PREFIX}/api/turntable/token`).then(r => r.json()).then(d => d.access_token && cb(d.access_token));
+                    }
+                });
+                TT.player = player;
+                player.addListener('ready', ({ device_id }) => {
+                    TT.deviceId = device_id; TT.ready = true;
+                });
+                player.addListener('initialization_error', ({ message }) => console.warn('TT init:', message));
+                player.addListener('authentication_error', ({ message }) => console.warn('TT auth:', message));
+                player.addListener('player_state_changed', state => {
+                    if (!state) return;
+                    TT.lastState = state;
+                    updateTurntableUI(state);
+                    ttHighlightPlaying(state.track_window.current_track && state.track_window.current_track.uri);
+                });
+                player.connect();
+            });
+        };
+        (function loadTTsdk() {
+            const s = document.createElement('script');
+            s.src = 'https://sdk.scdn.co/spotify-player.js'; s.async = true;
+            document.body.appendChild(s);
+        })();
+
+        function fmtSecs(ms) {
+            const m = Math.floor(ms / 60000), sec = Math.floor((ms % 60000) / 1000);
+            return `${m}:${String(sec).padStart(2, '0')}`;
+        }
+
+        function updateTurntableUI(state) {
+            const bar = document.getElementById('turntableBar');
+            bar.classList.remove('-translate-y-40', 'opacity-0', 'pointer-events-none');
+            const track = state.track_window.current_track;
+            document.getElementById('ttTrack').innerText = track.name;
+            document.getElementById('ttArtist').innerText = track.artists.map(a => a.name).join(', ');
+            const art = document.getElementById('ttLabelArt');
+            art.src = (track.album.images[track.album.images.length - 1] || {}).url || '';
+            art.style.animation = state.paused ? 'none' : 'ttspin 1.8s linear infinite';
+            document.getElementById('ttDuration').innerText = fmtSecs(state.duration);
+            document.getElementById('ttElapsed').innerText = fmtSecs(state.position);
+            document.getElementById('ttProgress').style.width = `${state.duration ? (state.position / state.duration) * 100 : 0}%`;
+            document.getElementById('ttPlayIcon').innerText = state.paused ? '▶' : '❚❚';
+        }
+
+        async function spinAlbum(albumId, albumName, artistName, coverUrl) {
+            if (!TT.ready || !TT.deviceId) return false;
+            TT.albumId = albumId;
+            TT.trackUris = [];
+            document.getElementById('ttTracklistPanel').classList.add('hidden');
+            const res = await fetch(`${TT_PREFIX}/api/turntable/play`, {
+                method: 'POST', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ album_id: albumId, device_id: TT.activeDeviceId || TT.deviceId })
+            });
+            if (!res.ok) return false;
+            stopPreview(); // turntable wins: kill any 30s snippet before it starts
+            // Optimistic fill; player_state_changed confirms shortly after
+            const bar = document.getElementById('turntableBar');
+            bar.classList.remove('-translate-y-40', 'opacity-0', 'pointer-events-none');
+            document.getElementById('ttTrack').innerText = albumName || 'Spinning…';
+            document.getElementById('ttArtist').innerText = artistName || '';
+            if (coverUrl) document.getElementById('ttLabelArt').src = coverUrl;
+            return true;
+        }
+
+        async function ttToggleTracklist() {
+            const panel = document.getElementById('ttTracklistPanel');
+            if (!panel.classList.contains('hidden')) { panel.classList.add('hidden'); return; }
+            panel.classList.remove('hidden');
+            if (!TT.albumId) { panel.innerHTML = '<p class="text-xs text-gray-500 italic text-center py-3">No album spinning.</p>'; return; }
+            panel.innerHTML = '<p class="text-xs text-gray-500 italic text-center py-3">Loading tracklist…</p>';
+            try {
+                const res = await fetch(`${TT_PREFIX}/api/album/${TT.albumId}/tracks`);
+                const data = await res.json();
+                if (data.status !== 'success' || !data.sides) throw new Error('no tracklist');
+                ttRenderTracklist(data.sides);
+            } catch (e) {
+                panel.innerHTML = '<p class="text-xs text-gray-500 italic text-center py-3">Tracklisting unavailable.</p>';
+            }
+        }
+
+        function ttRenderTracklist(sides) {
+            const panel = document.getElementById('ttTracklistPanel');
+            panel.innerHTML = '';
+            TT.trackUris = [];
+            for (const tracks of Object.values(sides)) {
+                tracks.forEach(t => {
+                    const idx = TT.trackUris.length;
+                    TT.trackUris.push(t.uri);
+                    const row = document.createElement('div');
+                    row.className = 'tt-tl-row group flex items-center justify-between p-1.5 rounded-lg hover:bg-emerald-500/10 cursor-pointer transition';
+                    row.onclick = () => ttPlayTrack(idx, t.name);
+                    const left = document.createElement('div');
+                    left.className = 'flex items-center gap-2.5 min-w-0 pr-2';
+                    const num = document.createElement('span');
+                    num.className = 'text-[10px] font-mono text-gray-500 w-4 text-right';
+                    num.textContent = t.track_number;
+                    const name = document.createElement('span');
+                    name.className = 'text-xs font-medium text-gray-200 group-hover:text-emerald-400 truncate';
+                    name.textContent = t.name;
+                    left.append(num, name);
+                    const dur = document.createElement('span');
+                    dur.className = 'text-[10px] font-mono text-gray-500 shrink-0';
+                    dur.textContent = t.duration_str || '';
+                    row.append(left, dur);
+                    panel.appendChild(row);
+                });
+            }
+            ttHighlightPlaying(TT.lastState && TT.lastState.track_window.current_track && TT.lastState.track_window.current_track.uri);
+        }
+
+        async function ttPlayTrack(idx, name) {
+            const uri = TT.trackUris[idx];
+            if (!uri || !TT.albumId || !TT.deviceId) return;
+            const res = await fetch(`${TT_PREFIX}/api/turntable/play`, {
+                method: 'POST', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ album_id: TT.albumId, device_id: TT.activeDeviceId || TT.deviceId, track_uri: uri })
+            });
+            if (!res.ok) return;
+            // Optimistic; state confirmation comes from the SDK (this tab) or ttPollState (remote device)
+            document.getElementById('ttTrack').innerText = name;
+            ttHighlightPlaying(uri);
+            setTimeout(ttPollState, 1500);
+        }
+
+        function ttHighlightPlaying(uri) {
+            if (!uri) return;
+            document.querySelectorAll('.tt-tl-row').forEach(row => row.classList.remove('bg-emerald-500/15', 'text-emerald-400'));
+            const idx = TT.trackUris.indexOf(uri);
+            if (idx >= 0) {
+                const row = document.querySelectorAll('.tt-tl-row')[idx];
+                if (row) row.classList.add('bg-emerald-500/15');
+            }
+        }
+
+        function spinCurrentModalAlbum() {
+            const album = currentModalAlbum;
+            if (!album) return;
+            stopPreview(); // one player at a time
+            const artist = album.album_artist_name || album.artist_name || '';
+            const name = album.album_name || artist;
+            const cover = album.album_image_url || '';
+            spinAlbum(album.album_id, name, artist, cover).then(ok => {
+                if (ok) return;
+                // Free tier or SDK unavailable: fall back to the 30s needle-drop
+                const key = `${artist}|${name}`;
+                const cached = previewUrlCache.get(key);
+                if (cached) { playPreviewFromCache(cached, album); return; }
+                fetch(`${TT_PREFIX}/api/preview?artist=${encodeURIComponent(artist)}&album=${encodeURIComponent(name)}`)
+                    .then(r => r.json()).then(data => {
+                        previewUrlCache.set(key, data);
+                        playPreviewFromCache(data, album);
+                    });
+            });
+        }
+
+        function playPreviewFromCache(data, album) {
+            if (ttActive()) return;
+            if (data && data.preview_url) {
+                activeAudio.src = data.preview_url;
+                activeAudio.play();
+                showPreviewToast(album.album_artist_name || '', album.album_name || '', (data.track_name || 'Preview Snippet'), data.apple_music_url, `https://open.spotify.com/album/${album.album_id}`);
+            } else {
+                showToastHint();
+            }
+        }
+
+        function showToastHint() {
+            document.getElementById('toastTrack').innerText = 'Full playback needs Spotify Premium — showing 30s preview';
+            const el = document.getElementById('previewToast');
+            el.classList.remove('translate-y-28', 'opacity-0', 'pointer-events-none');
+            setTimeout(hidePreviewToast, 4000);
+        }
+
+        function ttRemoteTransport(action) {
+            // Remote Connect device: the Web Playback SDK only controls its own device
+            return fetch(`${TT_PREFIX}/api/turntable/transport`, {
+                method: 'POST', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ action, device_id: TT.activeDeviceId })
+            }).then(() => setTimeout(ttPollState, 800));
+        }
+        function ttTogglePlay() {
+            if (TT.activeDeviceId) return ttRemoteTransport('toggle');
+            if (TT.player) TT.player.togglePlay();
+        }
+        function ttNext() {
+            if (TT.activeDeviceId) return ttRemoteTransport('next');
+            if (TT.player) TT.player.nextTrack();
+        }
+        function ttPrevious() {
+            if (TT.activeDeviceId) return ttRemoteTransport('previous');
+            if (TT.player) TT.player.previousTrack();
+        }
+        function ttActive() { return Boolean(TT.lastState && !TT.lastState.paused); }
+
+        function getSpinBadge(listName, index) {
+            return `<button onclick="event.stopPropagation(); spinFromCard('${listName}', ${index})" title="Spin Record on the Turntable"
+                        class="absolute bottom-2 left-2 opacity-0 group-hover:opacity-100 transition-opacity duration-200 w-8 h-8 rounded-full bg-emerald-500 hover:bg-emerald-400 text-black flex items-center justify-center shadow-lg z-10 font-bold text-xs">▶</button>`;
+        }
+
+        function spinFromCard(listName, index) {
+            let a = null;
+            if (listName === 'crate') a = filteredAlbums[index];
+            else if (listName === 'unowned') a = filteredUnowned[index];
+            else if (listName === 'spotlight') a = currentSpotlightAlbums[index];
+            else if (listName === 'vibe') a = currentCandidateAlbums[index];
+            if (!a || !a.album_id) return;
+            spinAlbum(a.album_id, a.album_name, a.album_artist_name, a.album_image_url).then(ok => {
+                if (!ok) showToastHint();
+            });
+        }
+
+        document.addEventListener('click', e => {
+            if (!e.target.closest('#ttDeviceMenu') && !e.target.closest('[onclick="ttDevicesMenu()"]'))
+                document.getElementById('ttDeviceMenu').classList.add('hidden');
+        });
+
+        async function ttDevicesMenu() {
+            const menu = document.getElementById('ttDeviceMenu');
+            if (!menu.classList.contains('hidden')) { menu.classList.add('hidden'); return; }
+            menu.classList.remove('hidden');
+            menu.innerHTML = '<p class="px-3 py-2 text-[11px] text-gray-500">Looking for devices…</p>';
+            try {
+                const res = await fetch(`${TT_PREFIX}/api/turntable/devices`);
+                const data = await res.json();
+                if (!data.devices || !data.devices.length) {
+                    menu.innerHTML = '<p class="px-3 py-2 text-[11px] text-gray-500">No active devices — open Spotify somewhere first.</p>';
+                    return;
+                }
+                menu.innerHTML = data.devices.map(d => {
+                    // Some devices (e.g. AVRs) report their id as name — show type instead
+                    const label = (!d.name || d.name === d.id || /^[0-9a-f]{16,}/i.test(d.name)) ? `Unknown ${d.type || 'device'}` : d.name;
+                    const isThisTab = d.id === TT.deviceId;
+                    return `
+                    <button onclick="ttTransfer('${d.id}')" class="w-full text-left px-3 py-2 text-xs hover:bg-white/5 flex justify-between gap-2">
+                        <span class="truncate ${d.is_active ? 'text-emerald-400 font-bold' : 'text-gray-300'}">${label}${isThisTab ? ' (this tab)' : ''}</span>
+                        <span class="text-[10px] text-gray-500 uppercase shrink-0">${d.type}</span>
+                    </button>`;
+                }).join('');
+            } catch { menu.innerHTML = '<p class="px-3 py-2 text-[11px] text-gray-500">Could not load devices.</p>'; }
+        }
+
+        async function ttTransfer(deviceId) {
+            document.getElementById('ttDeviceMenu').classList.add('hidden');
+            await fetch(`${TT_PREFIX}/api/turntable/devices`, {
+                method: 'POST', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ device_id: deviceId })
+            });
+            // Playback moved off the browser device; the Web Playback SDK stops reporting state,
+            // so poll /turntable/state until this tab is the active device again
+            TT.activeDeviceId = deviceId === TT.deviceId ? null : deviceId;
+            if (TT.activeDeviceId) {
+                ttPollState();
+                if (!TT.stateTimer) TT.stateTimer = setInterval(ttPollState, 5000);
+            } else {
+                clearInterval(TT.stateTimer); TT.stateTimer = null;
+            }
+        }
+
+        async function ttPollState() {
+            if (!TT.activeDeviceId) return;
+            try {
+                const res = await fetch(`${TT_PREFIX}/api/turntable/state`);
+                const s = await res.json();
+                if (!s || !s.name) return;
+                TT.remoteDurationMs = s.duration_ms;
+                document.getElementById('ttTrack').innerText = s.name;
+                document.getElementById('ttArtist').innerText = s.artist;
+                if (s.art) document.getElementById('ttLabelArt').src = s.art;
+                document.getElementById('ttProgress').style.width = `${s.duration_ms ? (s.position_ms / s.duration_ms) * 100 : 0}%`;
+                document.getElementById('ttElapsed').innerText = fmtSecs(s.position_ms);
+                document.getElementById('ttDuration').innerText = fmtSecs(s.duration_ms);
+                document.getElementById('ttPlayIcon').innerText = s.playing ? '❚❚' : '▶';
+                document.getElementById('ttLabelArt').style.animation = s.playing ? 'ttspin 1.8s linear infinite' : 'none';
+                ttHighlightPlaying(s.uri);
+            } catch {}
+        }
+
+        function ttHideBar() {
+            // Closing the bar is a stop, not a hide-behind-your-back — but only for this tab's
+            // device; remote playback (WiiM etc.) keeps going, Spotify-style
+            if (TT.player && !TT.activeDeviceId) TT.player.pause();
+            clearInterval(TT.stateTimer); TT.stateTimer = null;
+            const bar = document.getElementById('turntableBar');
+            bar.classList.add('-translate-y-40', 'opacity-0', 'pointer-events-none');
+        }
+        function ttSeek(event) {
+            const rect = event.currentTarget.getBoundingClientRect();
+            const ratio = Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width));
+            if (TT.activeDeviceId) {
+                const pos = TT.remoteDurationMs ? Math.floor(ratio * TT.remoteDurationMs) : 0;
+                if (!pos) return;
+                fetch(`${TT_PREFIX}/api/turntable/transport`, {
+                    method: 'POST', headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ action: 'seek', device_id: TT.activeDeviceId, position_ms: pos })
+                }).then(() => setTimeout(ttPollState, 800));
+                return;
+            }
+            if (!TT.player || !TT.lastState || !TT.lastState.duration) return;
+            TT.player.seek(Math.floor(ratio * TT.lastState.duration));
+        }
+
+        // ===================== End Turntable =====================
     </script>
 </body>
 </html>

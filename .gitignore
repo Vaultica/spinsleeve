@@ -121,3 +121,6 @@ prototypes/
 
 # Vibe Search Evaluation Cache
 scripts/.cache_vibe/
+
+# Discovery eval run archives
+scripts/runs/

@@ -36,7 +36,7 @@ logger = logging.getLogger("spinsleeve_apple_music")
 
 EDITION_BLACKLIST = [
     "deluxe", "remastered", "anniversary", "edition", "version", "reissue",
-    "expanded", "collector", "live", "acoustic", "mono", "stereo", "remix",
+    "expanded", "collector", "live", "acoustic", "mono", "stereo", "remix", "mix",
     "deluxe edition", "anniversary edition", "expanded edition", "remaster",
     "archive collection", "archive", "super deluxe", "remastered edition",
     "collector's edition", "ultimate edition"
@@ -49,11 +49,11 @@ def compute_canonical_album_key(artist_name: str, album_name: str) -> str:
         return ""
     artist = str(artist_name).lower().strip()
     album = str(album_name).lower().strip()
-    pattern_paren = r'\s*\((?:' + '|'.join(EDITION_BLACKLIST) + r')[^)]*\)'
-    pattern_bracket = r'\s*\[(?:' + '|'.join(EDITION_BLACKLIST) + r')[^\]]*\]'
+    pattern_paren = r'\s*\([^)]*?\b(?:' + '|'.join(EDITION_BLACKLIST) + r')\b[^)]*\)'
+    pattern_bracket = r'\s*\[[^\]]*?\b(?:' + '|'.join(EDITION_BLACKLIST) + r')\b[^\]]*\]'
     album = re.sub(pattern_paren, '', album, flags=re.IGNORECASE)
     album = re.sub(pattern_bracket, '', album, flags=re.IGNORECASE)
-    album = re.sub(r'\s*-\s*(?:deluxe|remastered|anniversary|edition|version|reissue|expanded|collector|live|acoustic|mono|stereo|remix).*$', '', album, flags=re.IGNORECASE)
+    album = re.sub(r'\s*-\s*(?:deluxe|remastered|anniversary|edition|version|reissue|expanded|collector|live|acoustic|mono|stereo|remix|mix).*$', '', album, flags=re.IGNORECASE)
     album = re.sub(r'\s+', ' ', album).strip()
     return f"{artist}::{album}"
 

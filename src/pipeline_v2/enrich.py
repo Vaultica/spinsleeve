@@ -32,6 +32,7 @@ sys.path.insert(0, os.path.dirname(__file__))
 
 from classifier import classify_album_metadata
 from sync import compute_canonical_album_key, rematerialize_user_albums_features
+from llm_summary import describe_album
 
 # Configure logging
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
@@ -278,7 +279,8 @@ def get_candidate_albums(
     specific_album_id: Optional[str] = None,
     re_enrich: bool = False,
     min_quality_score: float = 0.85,
-    missing_gatefolds: bool = False
+    missing_gatefolds: bool = False,
+    missing_descriptions: bool = False
 ) -> pd.DataFrame:
     """
     Selects candidate albums from spotify_v2.user_saved_albums.
@@ -371,6 +373,73 @@ def get_candidate_albums(
           total_plays DESC,
           a.collector_count DESC,
           a.release_date DESC
+        LIMIT @batch_limit
+        """
+        job_cfg = bigquery.QueryJobConfig(
+            query_parameters=[bigquery.ScalarQueryParameter("batch_limit", "INT64", batch_limit)]
+        )
+        return bq_client.query(query, job_config=job_cfg).to_dataframe()
+
+    # APP-25: albums invisible to vibe-dense retrieval — golden row missing entirely
+    # OR present but with an empty album_description. Scrapers are still attempted
+    # first for every candidate; pair --missing-descriptions with --llm-fallback so
+    # the LLM only authors text when all factual sources come back empty.
+    if missing_descriptions:
+        query = f"""
+        WITH saved AS (
+          SELECT 
+            COALESCE(NULLIF(canonical_album_key, ''), CONCAT(LOWER(TRIM(artist_name)), '::', LOWER(TRIM(album_name)))) as canonical_album_key,
+            album_id,
+            artist_name,
+            album_name,
+            release_date,
+            release_year,
+            genres,
+            user_id
+          FROM `{PROJECT_ID}.{DATASET_V2}.user_saved_albums`
+          WHERE album_name IS NOT NULL AND artist_name IS NOT NULL
+        ),
+        albums AS (
+          SELECT 
+            canonical_album_key,
+            ANY_VALUE(album_id) as album_id,
+            ANY_VALUE(artist_name) as artist_name,
+            ANY_VALUE(album_name) as album_name,
+            ANY_VALUE(release_date) as release_date,
+            ANY_VALUE(release_year) as release_year,
+            ANY_VALUE(genres) as genres,
+            COUNT(DISTINCT user_id) as collector_count
+          FROM saved
+          GROUP BY canonical_album_key
+        ),
+        plays AS (
+          SELECT 
+            COALESCE(NULLIF(p.canonical_album_key, ''), CONCAT(LOWER(TRIM(p.artist_name)), '::', LOWER(TRIM(p.album_name)))) as canonical_album_key,
+            COUNT(*) as play_count
+          FROM `{PROJECT_ID}.{DATASET_V2}.playback_history` p
+          WHERE p.album_name IS NOT NULL AND p.artist_name IS NOT NULL
+          GROUP BY 1
+        )
+        SELECT 
+          a.album_id,
+          a.artist_name,
+          a.album_name,
+          a.canonical_album_key,
+          a.release_date,
+          a.release_year,
+          a.genres,
+          COALESCE(p.play_count, 0) as total_plays,
+          a.collector_count
+        FROM albums a
+        LEFT JOIN plays p ON a.canonical_album_key = p.canonical_album_key
+        LEFT JOIN `{PROJECT_ID}.{DATASET_V2}.album_enriched_metadata` e 
+          ON a.canonical_album_key = e.canonical_album_key
+        WHERE (
+            e.canonical_album_key IS NULL 
+            OR e.album_description IS NULL 
+            OR e.album_description = ''
+          )
+        ORDER BY total_plays DESC, a.collector_count DESC, a.release_date DESC
         LIMIT @batch_limit
         """
         job_cfg = bigquery.QueryJobConfig(
@@ -539,15 +608,18 @@ def run_enrichment(
     dry_run: bool = False,
     re_enrich: bool = False,
     min_quality_score: float = 0.85,
-    missing_gatefolds: bool = False
+    missing_gatefolds: bool = False,
+    missing_descriptions: bool = False,
+    llm_fallback: bool = False
 ) -> int:
     """
     Runs the V2 metadata enrichment pipeline and appends records to BigQuery.
     """
     logger.info("=== Starting SpinSleeve V2 Album Metadata Enrichment ===")
     logger.info(
-        "Target Dataset: %s.%s | Batch Size: %d | Dry Run: %s | Re-Enrich: %s | Missing Gatefolds: %s",
-        PROJECT_ID, DATASET_V2, batch_size, dry_run, re_enrich, missing_gatefolds
+        "Target Dataset: %s.%s | Batch Size: %d | Dry Run: %s | Re-Enrich: %s | Missing Gatefolds: %s | Missing Descriptions: %s | LLM Fallback: %s",
+        PROJECT_ID, DATASET_V2, batch_size, dry_run, re_enrich, missing_gatefolds,
+        missing_descriptions, llm_fallback
     )
 
     bq_client = bigquery.Client(project=PROJECT_ID)
@@ -558,7 +630,8 @@ def run_enrichment(
         specific_album_id=specific_album_id,
         re_enrich=re_enrich,
         min_quality_score=min_quality_score,
-        missing_gatefolds=missing_gatefolds
+        missing_gatefolds=missing_gatefolds,
+        missing_descriptions=missing_descriptions
     )
     total_to_enrich = len(df_candidates)
 
@@ -576,6 +649,7 @@ def run_enrichment(
     mb_raw_records = []
     provider_records = []
     golden_records = []
+    llm_backfilled = 0  # APP-25: descriptions authored by the LLM fallback this run
 
     for idx, row in df_candidates.iterrows():
         album_id = str(row["album_id"])
@@ -614,6 +688,15 @@ def run_enrichment(
         description = wiki_data.get("wiki_summary")
         if not description and discogs_data.get("discogs_notes"):
             description = discogs_data["discogs_notes"][:500]
+
+        # APP-25: LLM corpus-author fallback — only when every factual source came
+        # back empty. Checkpointed in ~/.cache_spinsleeve/llm_summary (provenance
+        # audit + free deterministic reruns); honest empty stays empty.
+        if not description and llm_fallback:
+            description = describe_album(artist, album, rel_year, str(row.get("genres") or ""))
+            if description:
+                llm_backfilled += 1
+                logger.info("    [llm-fallback] description authored for %s - %s", artist, album)
 
         # 4. APP-16 Semantic Classification
         rec_for_classifier = {
@@ -762,7 +845,17 @@ def run_enrichment(
     merge_sql = f"""
     MERGE `{TARGET_TABLE}` T
     USING (
-      SELECT * EXCEPT(rn)
+      SELECT 
+        album_id, artist_name, album_name, canonical_album_key,
+        CAST(release_date AS STRING) as release_date,
+        CAST(release_year AS STRING) as release_year,
+        era_group, genres, styles, album_description, personnel,
+        pitchfork_score, metacritic_score, allmusic_score, guardian_score,
+        CAST(discogs_rating AS FLOAT64) as discogs_rating,
+        CAST(discogs_votes AS FLOAT64) as discogs_votes,
+        wikipedia_url, discogs_url, macro_genre, derived_moods, descriptive_tags,
+        CAST(enrichment_quality_score AS FLOAT64) as enrichment_quality_score,
+        updated_at
       FROM (
         SELECT *, ROW_NUMBER() OVER(PARTITION BY canonical_album_key ORDER BY enrichment_quality_score DESC, updated_at DESC) as rn
         FROM `{staging_table}`
@@ -774,8 +867,8 @@ def run_enrichment(
         T.album_id = S.album_id,
         T.artist_name = S.artist_name,
         T.album_name = S.album_name,
-        T.release_date = CAST(S.release_date AS STRING),
-        T.release_year = CAST(S.release_year AS STRING),
+        T.release_date = S.release_date,
+        T.release_year = S.release_year,
         T.era_group = S.era_group,
         T.genres = S.genres,
         T.styles = S.styles,
@@ -800,7 +893,7 @@ def run_enrichment(
         guardian_score, discogs_rating, discogs_votes, wikipedia_url, discogs_url, macro_genre,
         derived_moods, descriptive_tags, enrichment_quality_score, updated_at
     ) VALUES (
-        S.album_id, S.artist_name, S.album_name, S.canonical_album_key, CAST(S.release_date AS STRING), CAST(S.release_year AS STRING), S.era_group,
+        S.album_id, S.artist_name, S.album_name, S.canonical_album_key, S.release_date, S.release_year, S.era_group,
         S.genres, S.styles, S.album_description, S.personnel, S.pitchfork_score, S.metacritic_score, S.allmusic_score,
         S.guardian_score, S.discogs_rating, S.discogs_votes, S.wikipedia_url, S.discogs_url, S.macro_genre,
         S.derived_moods, S.descriptive_tags, S.enrichment_quality_score, S.updated_at
@@ -808,7 +901,8 @@ def run_enrichment(
     """
     bq_client.query(merge_sql).result()
     bq_client.delete_table(staging_table, not_found_ok=True)
-    logger.info("Successfully merged %d golden records into %s!", len(golden_records), TARGET_TABLE)
+    logger.info("Successfully merged %d golden records into %s! (%d descriptions authored by LLM fallback)",
+                len(golden_records), TARGET_TABLE, llm_backfilled)
 
     # 3. Re-materialize User Albums Features Table
     rematerialize_user_albums_features(bq_client)
@@ -828,6 +922,8 @@ if __name__ == "__main__":
     parser.add_argument("--re-enrich", "-r", action="store_true", help="Re-enrich existing albums missing MusicBrainz or with quality score < min-score")
     parser.add_argument("--min-score", type=float, default=0.85, help="Minimum quality score threshold for re-enrichment (default: 0.85)")
     parser.add_argument("--missing-gatefolds", "-m", action="store_true", help="Re-enrich albums currently missing gatefold liner notes (no description and no personnel)")
+    parser.add_argument("--missing-descriptions", "-d", action="store_true", help="APP-25: target albums with an empty album_description (scrapers first, invisible to vibe-dense retrieval)")
+    parser.add_argument("--llm-fallback", "-l", action="store_true", help="APP-25: when all scrapers return no summary, author a factual description via LLM (checkpointed, opt-in)")
 
     args = parser.parse_args()
     batch = args.positional_batch if args.positional_batch is not None else args.batch_size
@@ -838,5 +934,7 @@ if __name__ == "__main__":
         dry_run=args.dry_run,
         re_enrich=args.re_enrich,
         min_quality_score=args.min_score,
-        missing_gatefolds=args.missing_gatefolds
+        missing_gatefolds=args.missing_gatefolds,
+        missing_descriptions=args.missing_descriptions,
+        llm_fallback=args.llm_fallback
     )
