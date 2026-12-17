@@ -31,12 +31,12 @@
 <div class="max-w-6xl mx-auto px-6 py-8 relative">
 
   <!-- Two-column page -->
-  <div class="grid grid-cols-1 lg:grid-cols-[320px_1fr] gap-10 items-start">
+  <div class="grid grid-cols-1 lg:grid-cols-[440px_1fr] gap-10 items-start">
 
     <!-- ============ LEFT: sticky artifact rail ============ -->
     <div class="lg:sticky lg:top-20 space-y-4">
       <div class="bg-gray-900 border border-gray-800 rounded-xl p-5">
-        <img src="https://placehold.co/300x300/1a1a1a/2dd4a0?text=Album+Artwork" alt="Album artwork"
+        <img src="https://placehold.co/440x440/1a1a1a/2dd4a0?text=Album+Artwork" alt="Album artwork"
              class="w-full rounded-lg shadow-2xl border border-gray-800">
         <h1 class="text-2xl font-black text-white leading-tight mt-4">Doll Creature</h1>
         <p class="text-sm font-semibold text-emerald-400 mt-0.5">Max Eastley &amp; David Toop</p>
@@ -145,6 +145,45 @@
         </div>
       </section>
 
+      <!-- Listening History: plays over time (static mockup data) -->
+      <section id="section-plays" class="pt-2">
+        <h4 class="text-[10px] font-mono uppercase tracking-wider text-gray-400 font-bold mb-2 flex items-center justify-between">
+          <span>Listening History · Plays per Month</span>
+          <span class="text-emerald-400 font-mono">142 plays</span>
+        </h4>
+        <div class="bg-gray-900/60 border border-gray-800 rounded-lg p-4">
+          <svg viewBox="0 0 720 140" class="w-full h-auto" role="img" aria-label="Album plays per month bar chart">
+            <!-- gridlines -->
+            <g stroke="#1f2937" stroke-width="1">
+              <line x1="0" y1="10" x2="720" y2="10"/><line x1="0" y1="60" x2="720" y2="60"/><line x1="0" y1="110" x2="720" y2="110"/>
+            </g>
+            <!-- bars: months of ownership, emerald = last 30 days -->
+            <g fill="#374151">
+              <rect x="6"   y="95" width="26" height="25" rx="2"/><rect x="38"  y="100" width="26" height="20" rx="2"/>
+              <rect x="70"  y="85" width="26" height="35" rx="2"/><rect x="102" y="90" width="26" height="30" rx="2"/>
+              <rect x="134" y="70" width="26" height="50" rx="2"/><rect x="166" y="75" width="26" height="45" rx="2"/>
+              <rect x="198" y="55" width="26" height="65" rx="2"/><rect x="230" y="80" width="26" height="40" rx="2"/>
+              <rect x="262" y="65" width="26" height="55" rx="2"/><rect x="294" y="40" width="26" height="80" rx="2"/>
+              <rect x="326" y="50" width="26" height="70" rx="2"/><rect x="358" y="30" width="26" height="90" rx="2"/>
+              <rect x="390" y="45" width="26" height="75" rx="2"/><rect x="422" y="60" width="26" height="60" rx="2"/>
+              <rect x="454" y="35" width="26" height="85" rx="2"/><rect x="486" y="25" width="26" height="95" rx="2"/>
+              <rect x="518" y="42" width="26" height="78" rx="2"/><rect x="550" y="55" width="26" height="65" rx="2"/>
+            </g>
+            <g fill="#34d399">
+              <rect x="582" y="30" width="26" height="90" rx="2"/><rect x="614" y="20" width="26" height="100" rx="2"/>
+              <rect x="646" y="35" width="26" height="85" rx="2"/><rect x="678" y="48" width="26" height="72" rx="2"/>
+            </g>
+            <!-- x labels: quarter ticks -->
+            <g fill="#6b7280" font-family="ui-monospace, monospace" font-size="9">
+              <text x="6" y="135">JAN</text><text x="198" y="135">APR</text><text x="390" y="135">JUL</text><text x="582" y="135">OCT</text><text x="678" y="135">DEC</text>
+            </g>
+          </svg>
+          <p class="mono text-[9px] text-gray-600 mt-2">
+            <span class="text-emerald-400">■</span> last 30 days · peak month: Nov (16) · avg 4.7/month · source: local listening telemetry
+          </p>
+        </div>
+      </section>
+
       <!-- Provenance footer -->
       <section id="section-provenance" class="pt-2 border-t border-gray-800/60">
         <p class="mono text-[9px] text-gray-600 mt-2">
@@ -158,18 +197,12 @@
     </div>
   </div>
 
-  <!-- Sticky section index (successor of the modal's floating anchor rail) -->
-  <div class="absolute right-3 top-1/2 -translate-y-1/2 hidden xl:flex flex-col gap-2 bg-gray-900/90 border border-gray-800 p-1.5 rounded-full shadow-2xl backdrop-blur z-20">
-    <a href="#section-narrative" title="Narrative" class="w-8 h-8 rounded-full hover:bg-gray-800 text-gray-400 hover:text-white flex items-center justify-center text-xs">📖</a>
-    <a href="#section-reception" title="Critical Reception" class="w-8 h-8 rounded-full hover:bg-gray-800 text-gray-400 hover:text-white flex items-center justify-center text-xs">⭐</a>
-    <a href="#section-tracklist" title="Tracklisting" class="w-8 h-8 rounded-full hover:bg-gray-800 text-gray-400 hover:text-white flex items-center justify-center text-xs">🎵</a>
-    <a href="#section-personnel" title="Personnel" class="w-8 h-8 rounded-full hover:bg-gray-800 text-gray-400 hover:text-white flex items-center justify-center text-xs">📄</a>
-  </div>
+  <!-- Sticky section index removed (user-approved): plain scroll. -->
 </div>
 
 <div class="max-w-6xl mx-auto px-6 pb-10">
   <p class="mono text-[10px] text-gray-600">
-    Full-page gatefold (§3.2): real URL <span class="text-gray-400">/album/&lt;id&gt;</span>, native browser back + in-app "Back to Crate" restoring filters/sort/scroll. Left rail sticky; section index replaces the modal anchor rail. Modal markup/JS deleted after cutover.
+    Full-page gatefold (§3.2): real URL <span class="text-gray-400">/album/&lt;id&gt;</span>, native browser back + in-app "Back to Crate" restoring filters/sort/scroll. Entry: click anywhere on the crate sleeve → this page; the 📖 gatefold icon keeps opening the quick-glance modal. Right-edge section index removed — plain scroll.
   </p>
 </div>
 

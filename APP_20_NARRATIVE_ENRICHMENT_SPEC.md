@@ -142,8 +142,11 @@ spec: `spinsleeve_gatefold_narrative_mockup.html`.
 
 ### 3.2 Full-Page Gatefold Migration (`/album/<album_id>`)
 
-**Decision (user-approved on PR #17): the modal is replaced outright.** The gatefold stops
-being an in-page `<div>` modal and becomes a real, deep-linkable album page. This ends the
+**Decision (user-approved on PR #17): dual entry points, modal and page coexist.** Clicking
+the album artwork/sleeve anywhere opens the full album narrative page at `/album/<album_id>`;
+the existing open-book (📖) gatefold icon keeps opening the in-page modal for a quick glance.
+The gatefold modal survives cutover but stops accumulating new surfaces: all deep content
+(APP-20 narrative, reception, listening history) is page-only. This ends the
 pattern of bolting every new metadata surface (APP-01, APP-16, APP-19B, APP-20) onto a cramped
 three-times-duplicated modal.
 
@@ -156,12 +159,14 @@ three-times-duplicated modal.
     Route handles HTTP only.
   - Authentication follows the app-wide session model (no public unauthenticated album pages;
     `BRAND-01` landing page remains the public surface).
-* **Modal cutover (replace, not bridge):**
-  - `openGatefold(album)` is re-implemented as a thin wrapper: `location.assign('/album/' + album.album_id)`
-    — all existing call sites (crate cards, digger spotlights, pals grids) keep working unchanged
-    during migration.
-  - After cutover: delete the gatefold modal markup, modal JS (cover/score/tracklist DOM plumbing),
-    and mobile compact header block from `explorer.html`, `pals.html`, `recommend.html`.
+* **Modal cutover (slim, don't delete):**
+  - The full sleeve on crate cards becomes a navigation target: `click` on the artwork opens
+    `location.assign('/album/' + album.album_id)` (soft-navigated per the model below), while
+    the existing open-book icon retains `openGatefold(album)` → modal. Both are real
+    `<button>`s/links with distinct accessible names; the sleeve target must not conflict with
+    hover-preview or play interactions (stop propagation ordering documented in the build).
+  - After cutover: strip the modal back to its current APP-01/APP-16 surfaces (no narrative or
+    reception additions); remove the mobile compact header block only if unused.
     Hover-preview cards are untouched.
   - The §3.1 layout contract (hero pull-quote, Story/Sound, reception panel, provenance footer)
     transfers to the page verbatim.
@@ -174,11 +179,14 @@ three-times-duplicated modal.
 * **Page layout:**
   - Desktop two-column: left sticky rail — artwork, virtual platter + 30s needle-drop player,
     score badges, external deep links; right column — narrative sections, critical reception,
-    legacy, tracklisting, personnel, provenance, and room for future surfaces (related albums
-    via Crate Digger hooks, APP-11 inscriptions).
-  - Sticky section index (successor of the floating anchor rail) along the right edge; identical
-    anchor targets (modal-scoped ids renamed to page-scoped `#section-*` ids).
-  - Mobile: single column; section index hidden (same `hidden lg:flex` behaviour as today).
+    legacy, tracklisting, listening history (plays per month), personnel, provenance, and room
+    for future surfaces (related albums via Crate Digger hooks, APP-11 inscriptions).
+  - **No sticky section index (user-approved on PR #17):** the right-edge anchor rail is not
+    carried over — a single page scrolls naturally; browser find/scroll suffices.
+  - **No empty sections (user-approved on PR #17):** every section (reception, listening
+    history, personnel, etc.) renders only when its data exists for the album — a section
+    header with no content is never displayed. Per-album pages therefore vary in length;
+    the fallback chain (§8) decides what remains.
 * **Navigation model — soft navigation over a fully server-rendered page (user-approved):**
   - The page MUST be fully server-renderable at `GET /album/<album_id>` (deep links, refresh,
     no-JS fallback all land here). This is the baseline and the link-sharing mechanism:
@@ -404,7 +412,7 @@ Assume ~200 albums/day in enrichment backlog, ~10k album catalog:
 | `src/report_v2/routes/album.py`, `src/report_v2/services/album.py`, `src/report_v2/templates/album.html` | **New** — full-page gatefold route + data assembly + page template (§3.2) |
 | `src/report_v2/templates/partials/gatefold/*.html` | **New** — shared gatefold section partials (hero, narrative, reception, tracklist, personnel, provenance) |
 | `spinsleeve_gatefold_narrative_mockup.html` | **New** — standalone static design mockup (Tailwind CDN, two sample albums: rich long-tail + sparse fallback) mirroring the live gatefold classes |
-| `spinsleeve_gatefold_page_mockup.html` | **New** — static full-page gatefold mockup (two-column layout, back button, sticky section index) |
+| `spinsleeve_gatefold_page_mockup.html` | **New** — static full-page gatefold mockup (two-column layout, back button, listening-history chart) |
 | `tests/` | Unit tests (all HTTP mocked) per §11 |
 
 ---
@@ -428,7 +436,7 @@ Assume ~200 albums/day in enrichment backlog, ~10k album catalog:
 2. **Phase 2:** Last.fm + TheAudioDB collectors; narrative synthesis job; gatefold UI sections.
 3. **Phase 3:** Long-tail web review fetch (choose provider in open questions), budgeted.
 4. **Backfill:** nightly job order = heavy-rotation albums → owned albums → unowned; feature-suffixed tables until sign-off, then promote per `APP-16` pattern.
-5. **Phase 4 — Gatefold page cutover (§3.2):** ship `/album/<album_id>` behind `?gatefold_page=1` → validate narrative/reception rendering + crate state restoration → flip default → delete modal markup/JS from the three crate templates.
+5. **Phase 4 — Gatefold page cutover (§3.2):** ship `/album/<album_id>` behind `?gatefold_page=1` → validate narrative/reception rendering + crate state restoration + dual entry (sleeve click → page, 📖 icon → modal) → flip default → slim the modal in the three crate templates (§3.2).
 6. Explicit human sign-off required before any BigQuery DDL/DML or live deployment (guardrails §1).
 
 ---
