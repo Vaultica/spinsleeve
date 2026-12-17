@@ -315,17 +315,19 @@ def extract_query_intent(query: str, catalog: Optional[List[Dict[str, Any]]] = N
     }
 
     # 1. Decade & Year
-    m_decade = re.search(r'\b(?:19|20)?([5-9]0)s\b', q_lower)
+    # APP-28 Phase 1: the old `(19|20)?[5-9]0s` pattern could not match '2020s'/'20s' —
+    # the crate's largest decade (946 rows, 43%) — so those queries silently lost the
+    # +Era boost. Extended to [0-9]0s: an explicit 19/20 prefix wins; bare two-digit
+    # decades disambiguate at d >= 40 (40s-90s -> 1900s, 00s-30s -> 2000s).
+    m_decade = re.search(r'\b(?:(19|20))?([0-9]0)s\b', q_lower)
     if m_decade:
-        d = int(m_decade.group(1))
-        base_century = 1900 if d >= 40 else 2000
+        d = int(m_decade.group(2))
+        if m_decade.group(1):
+            base_century = int(m_decade.group(1)) * 100
+        else:
+            base_century = 1900 if d >= 40 else 2000
         start = base_century + d
         intent["decade_range"] = (start, start + 9)
-    else:
-        if re.search(r'\b(2000s|00s)\b', q_lower):
-            intent["decade_range"] = (2000, 2009)
-        elif re.search(r'\b(2010s|10s)\b', q_lower):
-            intent["decade_range"] = (2010, 2019)
 
     m_year = re.search(r'\b(19\d\d|20\d\d)\b', q_lower)
     if m_year:

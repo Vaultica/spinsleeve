@@ -58,6 +58,76 @@ inconsistent (Four Tet 1×`Electronic`/2×`Ambient`; Murcof 12×`Ambient`/1×
 `Punk / Alternative` — which is what let the intensity boost float *Future
 Days*).
 
+### 1.4 Matchable-vocabulary baseline (what the levers can reach)
+
+Token frequencies extracted from the shipped snapshot (`catalog_cache.json`,
+2,197 rows) and `universe_catalog.json` (16,159 rows). "Easily matched" means
+the token is present in a field the levers or the embedder actually read —
+this is the baseline any accuracy improvement must move.
+
+**Eras (strongest lever — regex-parsed, `+Era` boost):**
+
+| Era token | Crate rows | Note |
+|---|---|---|
+| `2020s` / `20s` | 946 (43%) | parser gap fixed in Phase 1 (item 4) — was silently unmatched |
+| `2010s` / `10s` | 793 (36%) | deepest parsed decade |
+| `2000s` / `00s` | 161 (7%) | |
+| `90s` (incl. `late-90s`) | 106 (5%) | |
+| `70s` (incl. `early-70s`) | 78 (4%) | |
+| `60s` | 53 (2%) | |
+| `80s` (incl. `early-80s`) | 49 (2%) | |
+| `50s` | 10 | |
+| bare years `19xx`/`20xx` | any | exact `specific_year` lever |
+
+Golden-panel-verified passing: 60s, early-70s, early-80s, late-90s, 90s, 2010s.
+
+**Genres:**
+
+- **Tier 1 — exact `macro_genre` levers (100% coverage):** rock (390), pop
+  (291), folk/country (229), jazz (229), electronic (228), ambient (198),
+  classical (165), punk (98), soul/r&b (80), hip hop/rap (41), latin (37),
+  reggae/dub (12), blues (10), metal (1). Caveats: reggae/dub, blues, metal
+  are exact levers over near-empty shelves; 188 rows (8.6%) sit in
+  `Other / Unclassified` and are invisible to every macro lever.
+- **Tier 2 — subgenres via `artist_genres` (74% coverage, now wired by the
+  Phase 1 fallback):** ambient (140), jazz (116), baroque pop (110),
+  neo-psychedelic (107), art pop (105), minimalism (93), dream pop (93),
+  art rock (88), drone (83), idm (82), french pop (80), nu jazz (75),
+  hard bop (72), krautrock (65), cool jazz (65), ambient jazz (62),
+  neoclassical (61), french house (60), slowcore (59), alt country (58),
+  bebop (57), singer-songwriter (54), indie rock (50), free jazz (47),
+  americana (44), post-punk (43), space rock (42), jangle pop (42),
+  electroacoustic (42), glam rock (42); plus `styles`-only terms:
+  synth-pop, funk, downtempo, lo-fi, psychedelic rock, contemporary jazz.
+  Data artifacts: 48 rows carry the literal genre string `"nan"`;
+  subgenres beyond this list await the Phase 2 styles backfill.
+
+**Moods:**
+
+- **Tier 1 — intensity lexicon (deterministic):** high = aggressive,
+  chaotic, furious, hardcore, abrasive, heavy, intense, harsh, noisy;
+  calm = calm, peaceful, relaxing, quiet, serene, mellow. Note: the
+  high-intensity boost is gated to `Punk / Alternative` + `Metal` macro
+  genres, so "aggressive jazz" gets the label but little ranking effect.
+- **Tier 1 — `derived_moods` tokens (100% coverage, but only 11 values
+  exist):** chill (1,613), psychedelic (172), vintage (150), atmospheric
+  (136), mellow (116), introspective (76), gritty (76), melancholic (47),
+  late night (34), energetic (17), uplifting (6). This is the entire exact
+  mood vocabulary.
+- **Tier 2 — semantic via description prose (87% coverage):** texture
+  adjectives (dark, lush, warm, cinematic, raw, sparse, delicate,
+  hypnotic, epic…) match through embedding similarity, not literal tokens
+  — the recall ceiling is low, and this is where the parked §5 embedder
+  escalation claims its gains.
+
+**Fill-in template (user-supplied values pending):**
+
+> Easily matched = `[macro genre]` + `[decade 60s–2010s]` + one of the 11
+> mood tokens or the intensity words, with Tier-2 subgenres (`slowcore`,
+> `krautrock`, `dream pop`, `hard bop`…) and texture adjectives as semantic
+> padding. Weakest corners: `metal`/`blues`/`reggae` (empty shelves),
+> `Other / Unclassified` (188 albums), moods beyond the 11 tokens.
+
 ## 2. Phase 1 — Query-side correctness + vocabulary alignment (code, free)
 
 *Shipped in PR #41. No re-embedding, no new assets, no Cloud Run change.*
@@ -78,6 +148,13 @@ Days*).
 3. **Snapshot aliases** (`eval_vibe_search.py` builder): also emit
    `enriched_styles`/`album_genres`/`album_label` keys so future snapshots
    are shape-compatible with the features table.
+4. **Era-lever gap fix** (`vibe_search.py` + eval builder): the decade regex
+   `(19|20)?[5-9]0s` could not match `2020s`/`20s` — the crate's largest
+   decade (946 rows, 43%, see §1.4) — so those queries silently lost the
+   `+Era` boost. Extended to `(19|20)?[0-9]0s`: an explicit 19/20 prefix
+   wins, bare two-digit decades disambiguate at 40 (40s–90s → 1900s,
+   00s–30s → 2000s); the now-dead 2000s/2010s special-case branches were
+   removed.
 
 ## 3. Phase 2 — Corpus repair (operator run on the provisioned machine; needs GCP + `GEMINI_API_KEY`)
 
@@ -103,6 +180,13 @@ The APP-16-inside pattern proven by the APP-25 description backfill:
 - **Golden panel** (`scripts/eval_vibe_unified.py`, offline): existing 32
   queries must never regress (pre/post parity verified for Phase 1);
   negation queries `uni-33`..`uni-35` must keep passing.
+- **Era lever now covers the whole crate**: `2020s`/`20s` queries receive
+  the `+Era` boost (unit-tested in `tests/test_vibe_negation.py::TestEraParsing`).
+- **Known panel blind spots (zero golden coverage)**: `[acclaim]` queries,
+  `[telemetry: unplayed]`, bare `[artist name]`, pure `[mood]` — none are
+  exercised by `unified_vibes.yaml` today; the fill-in typed baseline in
+  §1.4 is the input for closing this. Housekeeping: uni-22 carries the key
+  typo `equires_universe_family` (silently ignored by the harness).
 - **In-crate penalty must demonstrably fire**: re-run the manual assessment
   queries after Phase 2 — "warm acoustic, no electronics" demotes electronic
   rows in-crate; "energetic without guitars" top-5 visibly non-guitar and

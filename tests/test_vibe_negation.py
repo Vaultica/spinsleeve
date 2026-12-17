@@ -29,6 +29,42 @@ from services.vibe_search import (
 )
 
 
+class TestEraParsing(unittest.TestCase):
+    """APP-28 Phase 1: era-lever coverage. The old `[5-9]0s` regex could not match
+    '2020s'/'20s' — the crate's largest decade (946 rows, 43%) — so those queries
+    silently lost the +Era boost."""
+
+    def _decade(self, query):
+        intent = extract_query_intent(query)
+        return intent.get("decade_range")
+
+    def test_2020s_full_form(self):
+        self.assertEqual(self._decade("2020s ambient"), (2020, 2029))
+
+    def test_20s_short_form(self):
+        self.assertEqual(self._decade("20s jazz"), (2020, 2029))
+
+    def test_00s_and_10s_unchanged(self):
+        self.assertEqual(self._decade("00s indie"), (2000, 2009))
+        self.assertEqual(self._decade("10s house"), (2010, 2019))
+
+    def test_explicit_prefix_wins(self):
+        # '1900s' must be 1900s, not misread as bare '00s' -> 2000s
+        self.assertEqual(self._decade("1900s blues"), (1900, 1909))
+        self.assertEqual(self._decade("1990s trip hop"), (1990, 1999))
+
+    def test_bare_legacy_decades_unchanged(self):
+        self.assertEqual(self._decade("60s bossa nova"), (1960, 1969))
+        self.assertEqual(self._decade("90s slowcore"), (1990, 1999))
+        self.assertEqual(self._decade("40s jazz"), (1940, 1949))
+
+    def test_specific_year_still_works(self):
+        # Bare years keep their exact +Year boost (0.20) and do NOT imply a decade
+        intent = extract_query_intent("1974 krautrock")
+        self.assertEqual(intent.get("specific_year"), 1974)
+        self.assertIsNone(intent.get("decade_range"))
+
+
 class TestVocabAlignment(unittest.TestCase):
     """APP-28 Phase 1: cross-plane field fallbacks (feature-table vs snapshot names)."""
 
