@@ -305,6 +305,8 @@ def provision_schema(bq_client: bigquery.Client) -> None:
     # APP-20 full-section payloads: additive columns on the existing APP-16 table (spec §4.2)
     alter_wiki = f"""
     ALTER TABLE `{PROJECT_ID}.{DATASET_V2}.enrichment_raw_wikipedia`
+    ADD COLUMN IF NOT EXISTS match_status STRING,
+    ADD COLUMN IF NOT EXISTS match_score FLOAT64,
     ADD COLUMN IF NOT EXISTS wiki_title STRING,
     ADD COLUMN IF NOT EXISTS background STRING,
     ADD COLUMN IF NOT EXISTS recording_text STRING,
