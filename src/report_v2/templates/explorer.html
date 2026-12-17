@@ -2198,8 +2198,12 @@
             if (intent.macro_genres && intent.macro_genres.length > 0) chips.push(`<span class="px-2 py-0.5 rounded bg-purple-500/20 text-purple-300 font-bold border border-purple-500/30">🎵 ${intent.macro_genres.join(', ')}</span>`);
             if (intent.artist) chips.push(`<span class="px-2 py-0.5 rounded bg-blue-500/20 text-blue-300 font-bold border border-blue-500/30">👤 ${intent.artist}</span>`);
 
+            // APP-28: distinguish "LLM digger disabled in config / empty pool" from a real LLM failure
+            const engineTitle = (lastVibeMeta.engine === "heuristic" && !isFallback)
+                ? "Deterministic engine — LLM digger not used (disabled in config or empty crate pool)"
+                : "Search engine that served this result";
             const engineLine = lastVibeMeta.engine
-                ? `Engine: <span class="text-white font-mono">${lastVibeMeta.engine}${lastVibeMeta.cached ? ' · cached' : ''}</span>`
+                ? `Engine: <span class="text-white font-mono" title="${engineTitle}">${lastVibeMeta.engine}${lastVibeMeta.cached ? ' · cached' : ''}</span>`
                 : '';
             const queryLine = intent.clean_vibe_query
                 ? `<div class="text-gray-400">Expanded query: <span class="italic text-gray-200">"${intent.clean_vibe_query}"</span></div>`

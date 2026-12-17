@@ -222,4 +222,21 @@ queries:
     query: "60s bossa nova originals"
     notes: "era class, non-English genre"
 
+  # --- APP-26A negation panel: exclusion queries (Fix A regression bar) ---
+  # Exclusions must never leak into the embedded text or the +Inst boost, and
+  # literal-token negation matches ('Without Wind...') must stay penalized out.
+  - id: uni-33
+    query: "energetic without guitars"
+    min_crate: 5
+    forbidden_any: ["Without Wind"]
+    notes: "the APP-26 repro; pre-Fix-A top-1 was Roger Eno 'Without Wind, Without Air'"
+  - id: uni-34
+    query: "aggressive with no guitars"
+    min_crate: 5
+    notes: "negation variant phrasing; intensity lever must survive clause stripping"
+  - id: uni-35
+    query: "warm acoustic, no electronics"
+    min_crate: 3
+    notes: "clause after comma + plural excluded term ('electronics' -> 'electronic')"
+
 known_failures: [uni-16, uni-21]

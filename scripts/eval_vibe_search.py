@@ -183,6 +183,11 @@ def fetch_and_cache_catalog(force: bool = False, user_id: str = "sergebou") -> L
             "release_year": str(row.get("release_year") or ""),
             "macro_genre": str(row.get("macro_genre") or "Other / Unclassified"),
             "styles": str(row.get("styles") or ""),
+            # APP-28 Phase 1: feature-table aliases so snapshots are shape-compatible
+            # with production rows (engine reads both, but evals should measure what prod sees)
+            "enriched_styles": str(row.get("styles") or ""),
+            "album_genres": str(row.get("artist_genres") or ""),
+            "album_label": str(row.get("label") or ""),
             "label": str(row.get("label") or ""),
             "derived_moods": [str(m) for m in moods if m],
             "descriptive_tags": [str(t) for t in tags if t],
@@ -387,19 +392,17 @@ def extract_query_intent(query: str, catalog: Optional[List[Dict[str, Any]]] = N
         "clean_vibe_query": norm_q
     }
 
-    # 1. Decade pattern (e.g., '90s', '1980s', '70s', '2000s')
-    m_decade = re.search(r'\b(?:19|20)?([5-9]0)s\b', q_lower)
+    # 1. Decade pattern (e.g., '90s', '1980s', '70s', '2020s')
+    # APP-28 Phase 1: extended to 00s-30s (mirrors the prod parser fix in vibe_search.py).
+    m_decade = re.search(r'\b(?:(19|20))?([0-9]0)s\b', q_lower)
     if m_decade:
-        d = int(m_decade.group(1))
-        base_century = 1900 if d >= 40 else 2000
+        d = int(m_decade.group(2))
+        if m_decade.group(1):
+            base_century = int(m_decade.group(1)) * 100
+        else:
+            base_century = 1900 if d >= 40 else 2000
         start = base_century + d
         intent["decade_range"] = (start, start + 9)
-    else:
-        m_2000s = re.search(r'\b(2000s|00s)\b', q_lower)
-        if m_2000s:
-            intent["decade_range"] = (2000, 2009)
-        elif re.search(r'\b(2010s|10s)\b', q_lower):
-            intent["decade_range"] = (2010, 2019)
 
     # Specific year pattern (e.g., '1974', '2001')
     m_year = re.search(r'\b(19\d\d|20\d\d)\b', q_lower)
