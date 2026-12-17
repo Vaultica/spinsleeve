@@ -85,7 +85,7 @@ def fetch_album_page(album_id: str, user_id: str = None) -> dict:
           SELECT DATE_TRUNC(DATE(played_at), MONTH) AS played_month
           FROM `{PROJECT_ID}.{DATASET_V2}.playback_history`
           WHERE COALESCE(NULLIF(canonical_album_key, ''), CONCAT(LOWER(TRIM(artist_name)), '::', LOWER(TRIM(album_name)))) = @key
-            AND played_at >= TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 24 MONTH)
+            AND played_at >= TIMESTAMP(DATE_SUB(CURRENT_DATE(), INTERVAL 24 MONTH))
         )
         GROUP BY played_month ORDER BY played_month
     """, job_config=bigquery.QueryJobConfig(
