@@ -13,6 +13,40 @@ from routes.auth import login_required
 album_bp = Blueprint("album", __name__)
 
 
+@album_bp.route("/api/album/player-token")
+@album_bp.route("/beta/api/album/player-token")
+@login_required
+def api_player_token():
+    """Access token for the Spotify Web Playback SDK (APP-08 turntable)."""
+    from services.spotify import get_token_for_user
+    token_info = get_token_for_user(session.get("user_id"), request)
+    if not token_info or not token_info.get("access_token"):
+        return {"status": "error", "message": "Spotify token unavailable"}, 401
+    return {"status": "success", "access_token": token_info["access_token"]}
+
+
+@album_bp.route("/api/album/play/<album_id>", methods=["PUT"])
+@album_bp.route("/beta/api/album/play/<album_id>", methods=["PUT"])
+@login_required
+def api_album_play(album_id):
+    """Starts full-length album playback on the SpinSleeve Connect device (APP-08)."""
+    import requests as _requests
+    from services.spotify import get_token_for_user
+    token_info = get_token_for_user(session.get("user_id"), request)
+    if not token_info or not token_info.get("access_token"):
+        return {"status": "error", "message": "Spotify token unavailable"}, 401
+    device_id = (request.get_json(silent=True) or {}).get("device_id") or request.args.get("device_id", "")
+    res = _requests.put(
+        "https://api.spotify.com/v1/me/player/play",
+        params={"device_id": device_id} if device_id else {},
+        headers={"Authorization": f"Bearer {token_info['access_token']}"},
+        json={"context_uri": f"spotify:album:{album_id}"},
+        timeout=8,
+    )
+    return ({"status": "success"} if res.status_code in (200, 202, 204)
+            else ({"status": "error", "message": res.text[:200]}, res.status_code))
+
+
 @album_bp.route("/api/album/<album_id>/plays")
 @album_bp.route("/beta/api/album/<album_id>/plays")
 def api_album_plays(album_id):
