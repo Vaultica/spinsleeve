@@ -63,7 +63,8 @@ class TestAlbumPageTemplate(unittest.TestCase):
         self.assertIn("Rare Album", html)  # page still renders
         self.assertNotIn("The Story", html)
         self.assertNotIn('id="section-reception"', html)
-        self.assertNotIn('id="section-plays"', html)
+        # plays section exists but hidden until async data arrives
+        self.assertIn('id="section-plays" class="pt-2 hidden"', html)
         self.assertNotIn('id="section-personnel"', html)
         self.assertNotIn("SIDE A", html)
 

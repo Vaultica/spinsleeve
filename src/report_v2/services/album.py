@@ -84,23 +84,9 @@ def fetch_album_page(album_id: str, user_id: str = None) -> dict:
             _narrative_memory_cache.clear()
         _narrative_memory_cache[cache_key] = narrative
 
-    # Listening history: plays per month, last 24 months (always present for owned albums)
-    plays_rows = list(bq.query(f"""
-        SELECT FORMAT_DATE('%Y-%m', played_month) AS month, COUNT(*) AS plays
-        FROM (
-          SELECT DATE_TRUNC(DATE(played_at), MONTH) AS played_month
-          FROM `{PROJECT_ID}.{DATASET_V2}.playback_history`
-          WHERE COALESCE(NULLIF(canonical_album_key, ''), CONCAT(LOWER(TRIM(artist_name)), '::', LOWER(TRIM(album_name)))) = @key
-            AND played_at >= TIMESTAMP(DATE_SUB(CURRENT_DATE(), INTERVAL 24 MONTH))
-        )
-        GROUP BY played_month ORDER BY played_month
-    """, job_config=bigquery.QueryJobConfig(
-        query_parameters=[bigquery.ScalarQueryParameter("key", "STRING", canon)])).result())
-    # plays_rows: month strings may come back as 'YYYY-MM' via FORMAT_DATE
-    monthly_plays = [
-        {"month": row["month"], "plays": int(row["plays"])}
-        for row in plays_rows if row["month"]
-    ]
+    # Listening history: plays per month (async endpoint, NOT in the page path —
+    # this scans full playback_history and is too slow to block render)
+    # total_plays now comes from the async endpoint too; page shows it when it arrives.
 
     reception = []
     if narrative and narrative.get("critical_reception"):
@@ -141,8 +127,8 @@ def fetch_album_page(album_id: str, user_id: str = None) -> dict:
         "discogs_url": r["discogs_url"],
         "narrative": narrative,
         "reception": reception,
-        "total_plays": sum(m["plays"] for m in monthly_plays),
-        "monthly_plays": monthly_plays,
+        "total_plays": None,
+        "monthly_plays": None,
         "generated_at": datetime.now(timezone.utc).isoformat(),
     }
     logger.info("album page assembled for %s in %.0fms", album_id, (_time.monotonic() - t0) * 1000)
@@ -150,3 +136,47 @@ def fetch_album_page(album_id: str, user_id: str = None) -> dict:
     if len(_page_memory_cache) > 200:
         _page_memory_cache.clear()
     return result
+
+
+_monthly_plays_cache = {}  # canonical_album_key -> (monotonic_ts, monthly list)
+
+
+def fetch_album_monthly_plays(album_id: str) -> dict:
+    """Plays per month for the last 24 months. Separate endpoint + cache because
+    it scans all playback_history (~seconds) and must never block page render."""
+    import time as _time
+    bq = bigquery.Client(project=PROJECT_ID)
+
+    q_key = f"""
+    SELECT ANY_VALUE(COALESCE(NULLIF(canonical_album_key, ''),
+      CONCAT(LOWER(TRIM(artist_name)), '::', LOWER(TRIM(album_name))))) AS canonical_album_key
+    FROM `{PROJECT_ID}.{DATASET_V2}.user_saved_albums`
+    WHERE album_id = @album_id
+    """
+    rows = list(bq.query(q_key, job_config=bigquery.QueryJobConfig(
+        query_parameters=[bigquery.ScalarQueryParameter("album_id", "STRING", album_id)])).result())
+    canon = rows[0]["canonical_album_key"] if rows else None
+    if not canon:
+        return {"status": "not_found", "monthly_plays": [], "total_plays": 0}
+
+    cached = _monthly_plays_cache.get(canon)
+    if cached and (_time.monotonic() - cached[0]) < PAGE_CACHE_TTL_SECONDS:
+        return {"status": "success", **cached[1]}
+
+    t0 = _time.monotonic()
+    plays_rows = list(bq.query(f"""
+        SELECT FORMAT_DATE('%Y-%m', played_month) AS month, COUNT(*) AS plays
+        FROM (
+          SELECT DATE_TRUNC(DATE(played_at), MONTH) AS played_month
+          FROM `{PROJECT_ID}.{DATASET_V2}.playback_history`
+          WHERE COALESCE(NULLIF(canonical_album_key, ''), CONCAT(LOWER(TRIM(artist_name)), '::', LOWER(TRIM(album_name)))) = @key
+            AND played_at >= TIMESTAMP(DATE_SUB(CURRENT_DATE(), INTERVAL 24 MONTH))
+        )
+        GROUP BY played_month ORDER BY played_month
+    """, job_config=bigquery.QueryJobConfig(
+        query_parameters=[bigquery.ScalarQueryParameter("key", "STRING", canon)])).result())
+    monthly = [{"month": row["month"], "plays": int(row["plays"])} for row in plays_rows if row["month"]]
+    payload = {"monthly_plays": monthly, "total_plays": sum(m["plays"] for m in monthly)}
+    logger.info("monthly plays for %s in %.0fms", canon, (_time.monotonic() - t0) * 1000)
+    _monthly_plays_cache[canon] = (_time.monotonic(), payload)
+    return {"status": "success", **payload}
