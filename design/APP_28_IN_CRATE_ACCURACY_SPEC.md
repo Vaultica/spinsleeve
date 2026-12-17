@@ -155,6 +155,49 @@ Golden-panel-verified passing: 60s, early-70s, early-80s, late-90s, 90s, 2010s.
    wins, bare two-digit decades disambiguate at 40 (40s–90s → 1900s,
    00s–30s → 2000s); the now-dead 2000s/2010s special-case branches were
    removed.
+5. **Engine-label disambiguation** (dig UI): the payload's `fallback` /
+   `fallback_reason` flags were already rendered (⚠ chip in the intent
+   banner, reason in the insights popover), but `engine: "heuristic"` with
+   `fallback: false` — the *LLM disabled in config / empty pool* state —
+   rendered identically to a normal result. The engine chip now explains
+   that state on hover, so "heuristic" is never mistaken for a silent LLM
+   failure.
+
+## 2.5 Phase 1.5 — Parsing & vocabulary channels (code + prompt, free)
+
+*Audited 2026-12-17. All costs zero: no new assets, no model changes,
+no Cloud Run change. Motivation measured against the shipped corpus:*
+
+| Channel | Audit result |
+|---|---|
+| Mood (`_mood_overlap`) | only **10/35** realistic LLM adjectives land on any album — the `derived_moods`/`descriptive_tags` token wall (11 + 10 tokens); description prose (87% fill) is not read by this channel at all |
+| Genre (compiler menu-lock + `macro_map`) | 15/19 niche terms map to nothing; `dream pop`/`baroque pop` leak to `Pop` (harmful); niche signal is zero by design |
+| Dense (`expanded_terms` → MiniLM) | carries **all** niche weight; quality bounded by doc fill (§1.2) |
+
+1. **Mood channel prose matching** (`vibe_search.py`): `_mood_overlap`
+   currently matches LLM moods only against `derived_moods` +
+   `descriptive_tags` tokens. Extend the album mood document with
+   `album_description` prose (word-boundary matching, same ±boost
+   arithmetic). Converts ~25 currently-dead adjectives (`warm`, `dark`,
+   `hypnotic`, `moody`, `nocturnal`…) into working +Mood/−Excluded-Mood
+   signal with zero LLM changes. Risk: the −0.30 `excluded_moods` penalty
+   gains reach too — verify no panel regression, especially uni-02's
+   `forbidden_any` guard.
+2. **Compiler `subgenres` vocabulary field** (`vibe_llm.py` + prompt):
+   today niche genres die at the compiler's 14-bucket macro menu and only
+   survive buried in `expanded_terms`. Add a `subgenres` output field,
+   constrained in the prompt to the corpus's own tier-2 vocabulary (top
+   `artist_genres`/`styles` terms from §1.4, injected into the system
+   prompt), validated against the same vocabulary server-side so
+   hallucinated genres are dropped deterministically (mirrors
+   `validate_rerank_output`). Union into intent and boost on it (lighter
+   than the macro +0.15; tune once). Also available to universe docs.
+
+**Referee additions:** golden panel no-regression on both changes; probe
+set = the 35-adjective mood audit (target: ≥ 20/35 landing, was 10/35);
+niche-genre spot checks (`krautrock`, `slowcore`, `hard bop`, `bossa nova`)
+produce a `+Subgenre` reason and rank their canonical artists top-5
+beyond-crate.
 
 ## 3. Phase 2 — Corpus repair (operator run on the provisioned machine; needs GCP + `GEMINI_API_KEY`)
 
