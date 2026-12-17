@@ -40,6 +40,23 @@
         <p class="text-sm font-semibold text-emerald-400 mt-0.5">{{ a.artist_name }}</p>
         <p class="mono text-[10px] text-gray-500 mt-1">{{ a.label or '' }}{% if a.label and a.release_year %} · {% endif %}{{ a.release_year or '' }}</p>
 
+        <!-- SpinSleeve 30s needle-drop player -->
+        <div class="mt-4 flex items-center gap-3 bg-gray-950/70 border border-gray-800 rounded-lg p-3">
+          <div class="w-12 h-12 rounded-full bg-gradient-to-br from-gray-800 to-gray-950 border-2 border-gray-700 flex items-center justify-center shrink-0 {% if a.image_url %}overflow-hidden{% endif %}">
+            {% if a.image_url %}
+            <img src="{{ a.image_url }}" alt="" class="w-full h-full object-cover" id="platterImg" style="animation-duration: 3s; animation-play-state: paused;">
+            {% else %}
+            <div class="w-3 h-3 rounded-full bg-emerald-500/80"></div>
+            {% endif %}
+          </div>
+          <div class="flex-1 min-w-0">
+            <p class="mono text-[10px] text-gray-500 truncate" id="needleTrack">30-Second Needle-Drop</p>
+            <div class="h-1.5 bg-gray-800 rounded-full mt-1.5 overflow-hidden"><div id="needleProgress" class="h-full bg-[#1DB954] w-0"></div></div>
+          </div>
+          <button id="needleBtn" onclick="toggleNeedle()" class="w-8 h-8 rounded-full bg-emerald-600 hover:bg-emerald-500 text-white flex items-center justify-center text-sm shrink-0">▶</button>
+        </div>
+        <audio id="needleAudio" preload="none"></audio>
+
         {% if a.score_chips %}
         <div class="flex flex-wrap gap-2 mt-4">
           {% for chip in a.score_chips %}
@@ -142,25 +159,27 @@
           <span>Listening History · Plays per Month</span>
           <span class="text-emerald-400 font-mono">{{ a.total_plays }} plays</span>
         </h4>
-        <div class="bg-gray-900/60 border border-gray-800 rounded-lg p-4">
+        <div class="bg-gray-900/60 border border-gray-800 rounded-lg p-4 overflow-x-auto">
           {% set max_plays = (a.monthly_plays | map(attribute='plays') | max) %}
           {% set n = a.monthly_plays | length %}
-          {% set w = (700 / n) - 4 %}
-          <svg viewBox="0 0 720 140" class="w-full h-auto" role="img" aria-label="Album plays per month bar chart">
+          {% set pitch = [30, (700 / n) | round | int] | max %}
+          <svg viewBox="0 0 {{ n * pitch + 10 }} 150" class="w-full h-auto" role="img" aria-label="Album plays per month bar chart">
             <g stroke="#1f2937" stroke-width="1">
-              <line x1="0" y1="10" x2="720" y2="10"/><line x1="0" y1="60" x2="720" y2="60"/><line x1="0" y1="110" x2="720" y2="110"/>
+              <line x1="0" y1="20" x2="{{ n * pitch + 10 }}" y2="20"/><line x1="0" y1="65" x2="{{ n * pitch + 10 }}" y2="65"/><line x1="0" y1="110" x2="{{ n * pitch + 10 }}" y2="110"/>
             </g>
             {% for m in a.monthly_plays %}
-            {% set h = [((m.plays / max_plays) * 100) | round | int, 4] | max %}
-            {% set is_recent = loop.index > n - 4 %}
-            <rect x="{{ loop.index0 * (w + 4) + 2 }}" y="{{ (110 - h) | int }}" width="{{ w | int }}" height="{{ h }}" rx="2"
-                  fill="{{ '#34d399' if is_recent else '#374151' }}"></rect>
+            {% set h = [((m.plays / max_plays) * 88) | round | int, 3] | max %}
+            {% set is_recent = loop.index > n - 3 %}
+            <rect x="{{ loop.index0 * pitch + 2 }}" y="{{ (110 - h) | int }}" width="{{ [pitch - 6, 8] | max }}" height="{{ h }}" rx="2"
+                  fill="{{ '#34d399' if is_recent else '#4b5563' }}"></rect>
+            <text x="{{ loop.index0 * pitch + pitch // 2 + 2 }}" y="{{ (104 - h) | int }}" fill="#9ca3af" font-family="ui-monospace, monospace" font-size="9" text-anchor="middle">{{ m.plays }}</text>
+            <text x="{{ loop.index0 * pitch + pitch // 2 + 2 }}" y="130" fill="#6b7280" font-family="ui-monospace, monospace" font-size="9" text-anchor="middle">{{ m.month[5:] }}</text>
             {% endfor %}
-            {% for m in a.monthly_plays %}{% if loop.index0 % 6 == 0 %}
-            <text x="{{ loop.index0 * (w + 4) + 2 }}" y="135" fill="#6b7280" font-family="ui-monospace, monospace" font-size="9">{{ m.month[5:] }}</text>
-            {% endif %}{% endfor %}
+            <text x="0" y="17" fill="#6b7280" font-family="ui-monospace, monospace" font-size="9">{{ max_plays }}</text>
+            <text x="0" y="62" fill="#6b7280" font-family="ui-monospace, monospace" font-size="9">{{ (max_plays / 2) | round | int }}</text>
+            <text x="0" y="144" fill="#6b7280" font-family="ui-monospace, monospace" font-size="8">month (YY-MM) · {{ a.monthly_plays[0].month }} → {{ a.monthly_plays[-1].month }}</text>
           </svg>
-          <p class="mono text-[9px] text-gray-600 mt-2"><span class="text-emerald-400">■</span> last 3 months · source: local listening telemetry</p>
+          <p class="mono text-[9px] text-gray-600 mt-2"><span class="text-emerald-400">■</span> last 3 months · plays per month · last 24 months</p>
         </div>
       </section>
       {% endif %}
@@ -189,6 +208,35 @@
     </div>
   </div>
 </div>
+
+<script>
+  const needle = document.getElementById('needleAudio');
+  const needleBtn = document.getElementById('needleBtn');
+  const needleProgress = document.getElementById('needleProgress');
+  const needleTrack = document.getElementById('needleTrack');
+  const platterImg = document.getElementById('platterImg');
+
+  async function toggleNeedle() {
+    if (!needle.src) {
+      needleBtn.innerText = '…';
+      try {
+        const res = await fetch(`/api/preview?artist=${encodeURIComponent("{{ a.artist_name }}")}&album=${encodeURIComponent("{{ a.album_name }}")}`);
+        const data = await res.json();
+        if (!data.preview_url) { needleBtn.innerText = '✕'; return; }
+        needle.src = data.preview_url;
+        needleTrack.innerText = data.track_name || 'Preview Snippet';
+      } catch (e) { needleBtn.innerText = '✕'; return; }
+    }
+    if (needle.paused) { needle.play(); } else { needle.pause(); }
+  }
+
+  needle.onplay = () => { needleBtn.innerText = '❚❚'; if (platterImg) platterImg.style.animationPlayState = 'running'; };
+  needle.onpause = () => { needleBtn.innerText = '▶'; if (platterImg) platterImg.style.animationPlayState = 'paused'; };
+  needle.ontimeupdate = () => {
+    if (needle.duration) needleProgress.style.width = (needle.currentTime / needle.duration * 100) + '%';
+  };
+  needle.onended = () => { needle.currentTime = 0; };
+</script>
 
 <div class="max-w-6xl mx-auto px-6 pb-10">
   <p class="mono text-[10px] text-gray-600">

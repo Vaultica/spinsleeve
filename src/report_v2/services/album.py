@@ -11,6 +11,8 @@ from google.cloud import bigquery
 from app_config import PROJECT_ID, DATASET_V2, logger
 
 _narrative_memory_cache = {}
+_page_memory_cache = {}  # album_id -> (fetched_at_monotonic, payload)
+PAGE_CACHE_TTL_SECONDS = 300
 
 
 def fetch_album_page(album_id: str, user_id: str = None) -> dict:
@@ -18,6 +20,14 @@ def fetch_album_page(album_id: str, user_id: str = None) -> dict:
     nullable — templates hide empty ones (spec §3.2 'no empty sections')."""
     if not album_id:
         return {"status": "error", "message": "Missing album_id"}
+
+    import time as _time
+    cached = _page_memory_cache.get(album_id)
+    if cached and (_time.monotonic() - cached[0]) < PAGE_CACHE_TTL_SECONDS:
+        logger.info("album page cache hit %s (%.0fms saved)", album_id, 0)
+        return cached[1]
+
+    t0 = _time.monotonic()
     bq = bigquery.Client(project=PROJECT_ID)
 
     q = f"""
@@ -40,14 +50,10 @@ def fetch_album_page(album_id: str, user_id: str = None) -> dict:
       ANY_VALUE(e.metacritic_score) AS metacritic_score,
       ANY_VALUE(e.pitchfork_score) AS pitchfork_score,
       ANY_VALUE(e.allmusic_score) AS allmusic_score,
-      ANY_VALUE(e.guardian_score) AS guardian_score,
-      COUNT(p.track_id) AS total_plays
+      ANY_VALUE(e.guardian_score) AS guardian_score
     FROM `{PROJECT_ID}.{DATASET_V2}.user_saved_albums` a
     LEFT JOIN `{PROJECT_ID}.{DATASET_V2}.album_enriched_metadata` e
       ON COALESCE(NULLIF(a.canonical_album_key, ''), CONCAT(LOWER(TRIM(a.artist_name)), '::', LOWER(TRIM(a.album_name)))) = e.canonical_album_key
-    LEFT JOIN `{PROJECT_ID}.{DATASET_V2}.playback_history` p
-      ON COALESCE(NULLIF(p.canonical_album_key, ''), CONCAT(LOWER(TRIM(p.artist_name)), '::', LOWER(TRIM(p.album_name)))) =
-         COALESCE(NULLIF(a.canonical_album_key, ''), CONCAT(LOWER(TRIM(a.artist_name)), '::', LOWER(TRIM(a.album_name))))
     WHERE a.album_id = @album_id
     GROUP BY a.album_id
     """
@@ -117,7 +123,7 @@ def fetch_album_page(album_id: str, user_id: str = None) -> dict:
     if narrative and narrative.get("narrative_quality_score") is not None and reception:
         pass  # reception chips render in the reception panel
 
-    return {
+    result = {
         "status": "success",
         "album_id": album_id,
         "canonical_album_key": canon,
@@ -135,7 +141,12 @@ def fetch_album_page(album_id: str, user_id: str = None) -> dict:
         "discogs_url": r["discogs_url"],
         "narrative": narrative,
         "reception": reception,
-        "total_plays": int(r["total_plays"] or 0),
+        "total_plays": sum(m["plays"] for m in monthly_plays),
         "monthly_plays": monthly_plays,
         "generated_at": datetime.now(timezone.utc).isoformat(),
     }
+    logger.info("album page assembled for %s in %.0fms", album_id, (_time.monotonic() - t0) * 1000)
+    _page_memory_cache[album_id] = (_time.monotonic(), result)
+    if len(_page_memory_cache) > 200:
+        _page_memory_cache.clear()
+    return result
