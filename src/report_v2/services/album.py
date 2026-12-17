@@ -1,0 +1,141 @@
+"""
+SpinSleeve APP-20 Album Page Service (`services/album.py`)
+----------------------------------------------------------
+Data assembly for the full-page gatefold at /album/<album_id> (spec §3.2).
+Route layer (routes/album.py) stays HTTP-only.
+"""
+import logging
+from datetime import datetime, timezone
+from google.cloud import bigquery
+
+from app_config import PROJECT_ID, DATASET_V2, logger
+
+_narrative_memory_cache = {}
+
+
+def fetch_album_page(album_id: str, user_id: str = None) -> dict:
+    """Assembles everything the album page renders. Sections are independently
+    nullable — templates hide empty ones (spec §3.2 'no empty sections')."""
+    if not album_id:
+        return {"status": "error", "message": "Missing album_id"}
+    bq = bigquery.Client(project=PROJECT_ID)
+
+    q = f"""
+    SELECT
+      ANY_VALUE(a.album_name) AS album_name,
+      ANY_VALUE(a.artist_name) AS artist_name,
+      ANY_VALUE(a.image_url) AS image_url,
+      ANY_VALUE(a.release_year) AS release_year,
+      ANY_VALUE(a.label) AS label,
+      ANY_VALUE(COALESCE(NULLIF(a.canonical_album_key, ''),
+        CONCAT(LOWER(TRIM(a.artist_name)), '::', LOWER(TRIM(a.album_name))))) AS canonical_album_key,
+      ANY_VALUE(e.album_description) AS album_description,
+      ANY_VALUE(e.personnel) AS personnel,
+      ANY_VALUE(e.macro_genre) AS macro_genre,
+      ANY_VALUE(e.derived_moods) AS derived_moods,
+      ANY_VALUE(e.descriptive_tags) AS descriptive_tags,
+      ANY_VALUE(e.discogs_rating) AS discogs_rating,
+      ANY_VALUE(e.wikipedia_url) AS wikipedia_url,
+      ANY_VALUE(e.discogs_url) AS discogs_url,
+      ANY_VALUE(e.metacritic_score) AS metacritic_score,
+      ANY_VALUE(e.pitchfork_score) AS pitchfork_score,
+      ANY_VALUE(e.allmusic_score) AS allmusic_score,
+      ANY_VALUE(e.guardian_score) AS guardian_score,
+      COUNT(p.track_id) AS total_plays
+    FROM `{PROJECT_ID}.{DATASET_V2}.user_saved_albums` a
+    LEFT JOIN `{PROJECT_ID}.{DATASET_V2}.album_enriched_metadata` e
+      ON COALESCE(NULLIF(a.canonical_album_key, ''), CONCAT(LOWER(TRIM(a.artist_name)), '::', LOWER(TRIM(a.album_name)))) = e.canonical_album_key
+    LEFT JOIN `{PROJECT_ID}.{DATASET_V2}.playback_history` p
+      ON COALESCE(NULLIF(p.canonical_album_key, ''), CONCAT(LOWER(TRIM(p.artist_name)), '::', LOWER(TRIM(p.album_name)))) =
+         COALESCE(NULLIF(a.canonical_album_key, ''), CONCAT(LOWER(TRIM(a.artist_name)), '::', LOWER(TRIM(a.album_name))))
+    WHERE a.album_id = @album_id
+    GROUP BY a.album_id
+    """
+    job = bq.query(q, job_config=bigquery.QueryJobConfig(
+        query_parameters=[bigquery.ScalarQueryParameter("album_id", "STRING", album_id)]))
+    rows = list(job.result())
+    if not rows:
+        return {"status": "not_found", "message": f"Album {album_id} not in catalog"}
+
+    r = rows[0]
+    canon = r["canonical_album_key"]
+
+    # Golden narrative (latest row wins; cheap memory cache)
+    cache_key = canon
+    if cache_key in _narrative_memory_cache:
+        narrative = _narrative_memory_cache[cache_key]
+    else:
+        n_rows = list(bq.query(f"""
+            SELECT background, sound_and_style, legacy, pull_quote, pull_quote_source,
+                   critical_reception, provenance, source_urls, narrative_quality_score
+            FROM `{PROJECT_ID}.{DATASET_V2}.album_narrative`
+            WHERE canonical_album_key = @key
+            ORDER BY generated_at DESC LIMIT 1
+        """, job_config=bigquery.QueryJobConfig(
+            query_parameters=[bigquery.ScalarQueryParameter("key", "STRING", canon)])).result())
+        narrative = dict(n_rows[0]) if n_rows else None
+        if len(_narrative_memory_cache) > 500:
+            _narrative_memory_cache.clear()
+        _narrative_memory_cache[cache_key] = narrative
+
+    # Listening history: plays per month, last 24 months (always present for owned albums)
+    plays_rows = list(bq.query(f"""
+        SELECT FORMAT_DATE('%%Y-%%m', DATE_TRUNC played_month) AS month, COUNT(*) AS plays
+        FROM (
+          SELECT DATE_TRUNC(DATE(played_at), MONTH) AS played_month
+          FROM `{PROJECT_ID}.{DATASET_V2}.playback_history`
+          WHERE COALESCE(NULLIF(canonical_album_key, ''), CONCAT(LOWER(TRIM(artist_name)), '::', LOWER(TRIM(album_name)))) = @key
+            AND played_at >= DATE_SUB(CURRENT_DATE(), INTERVAL 24 MONTH)
+        )
+        GROUP BY played_month ORDER BY played_month
+    """, job_config=bigquery.QueryJobConfig(
+        query_parameters=[bigquery.ScalarQueryParameter("key", "STRING", canon)])).result())
+    # plays_rows: month strings may come back as 'YYYY-MM' via FORMAT_DATE
+    monthly_plays = [
+        {"month": row["month"], "plays": int(row["plays"])}
+        for row in plays_rows if row["month"]
+    ]
+
+    reception = []
+    if narrative and narrative.get("critical_reception"):
+        import json as _json
+        try:
+            reception = _json.loads(narrative["critical_reception"])
+        except (ValueError, TypeError):
+            reception = []
+
+    # Score chips: prefer wikidata/discogs over scraped column scores
+    score_chips = []
+    for label, val in (
+        ("Metacritic", r["metacritic_score"]), ("Pitchfork", r["pitchfork_score"]),
+        ("AllMusic", r["allmusic_score"]), ("Guardian", r["guardian_score"]),
+    ):
+        if val:
+            score_chips.append({"label": label, "score": str(val)})
+    if r["discogs_rating"]:
+        score_chips.append({"label": "Discogs", "score": f"{float(r['discogs_rating']):.1f}/5"})
+    if narrative and narrative.get("narrative_quality_score") is not None and reception:
+        pass  # reception chips render in the reception panel
+
+    return {
+        "status": "success",
+        "album_id": album_id,
+        "canonical_album_key": canon,
+        "album_name": r["album_name"] or "Unknown Album",
+        "artist_name": r["artist_name"] or "Unknown Artist",
+        "image_url": r["image_url"],
+        "release_year": r["release_year"],
+        "label": r["label"],
+        "album_description": r["album_description"],
+        "personnel": r["personnel"],
+        "macro_genre": r["macro_genre"],
+        "descriptive_tags": [t for t in (r["descriptive_tags"] or []) if t] if r["descriptive_tags"] else [],
+        "score_chips": score_chips,
+        "wikipedia_url": r["wikipedia_url"],
+        "discogs_url": r["discogs_url"],
+        "narrative": narrative,
+        "reception": reception,
+        "total_plays": int(r["total_plays"] or 0),
+        "monthly_plays": monthly_plays,
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+    }

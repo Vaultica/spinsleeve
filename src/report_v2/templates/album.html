@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="en">
+<!--
+  APP-20 Full-Page Gatefold /album/<album_id> (spec §3.2).
+  Two-column: sticky sleeve rail + liner notes. Every section renders only
+  when its data exists — never an empty header (user-approved on PR #17).
+-->
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ a.album_name }} — {{ a.artist_name }} · SpinSleeve</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<style>
+  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+</style>
+</head>
+<body class="bg-gray-950 text-gray-300">
+
+<!-- Top bar: back to crate -->
+<div class="sticky top-0 z-30 bg-gray-950/95 backdrop-blur border-b border-gray-800">
+  <div class="max-w-6xl mx-auto px-6 h-14 flex items-center justify-between">
+    <a href="/" class="flex items-center gap-2 text-sm text-gray-400 hover:text-white transition">
+      <span class="w-7 h-7 rounded-full bg-gray-900 border border-gray-700 flex items-center justify-center">←</span>
+      <span>Back to Crate</span>
+    </a>
+    <span class="mono text-[10px] uppercase tracking-widest text-gray-600 hidden sm:block">SpinSleeve · Archival Liner Notes</span>
+  </div>
+</div>
+
+<div class="max-w-6xl mx-auto px-6 py-8">
+  <div class="grid grid-cols-1 lg:grid-cols-[440px_1fr] gap-10 items-start">
+
+    <!-- Left: sticky sleeve rail -->
+    <div class="lg:sticky lg:top-20 space-y-4">
+      <div class="bg-gray-900 border border-gray-800 rounded-xl p-5">
+        {% if a.image_url %}
+        <img src="{{ a.image_url }}" alt="{{ a.album_name }}" class="w-full rounded-lg shadow-2xl border border-gray-800">
+        {% endif %}
+        <h1 class="text-2xl font-black text-white leading-tight mt-4">{{ a.album_name }}</h1>
+        <p class="text-sm font-semibold text-emerald-400 mt-0.5">{{ a.artist_name }}</p>
+        <p class="mono text-[10px] text-gray-500 mt-1">{{ a.label or '' }}{% if a.label and a.release_year %} · {% endif %}{{ a.release_year or '' }}</p>
+
+        {% if a.score_chips %}
+        <div class="flex flex-wrap gap-2 mt-4">
+          {% for chip in a.score_chips %}
+          <span class="mono text-[10px] px-2 py-0.5 rounded bg-gray-800 text-gray-300 border border-gray-700">{{ chip.label }} {{ chip.score }}</span>
+          {% endfor %}
+        </div>
+        {% endif %}
+
+        <div class="flex gap-2 mt-3">
+          <a href="https://open.spotify.com/album/{{ a.album_id }}" target="_blank" rel="noopener"
+             class="flex-1 text-center mono text-[10px] uppercase px-2 py-1.5 rounded bg-[#1DB954]/10 text-[#1DB954] border border-[#1DB954]/30 hover:bg-[#1DB954]/20">Spotify ↗</a>
+          <a href="https://music.apple.com/us/search?term={{ a.artist_name }}%20{{ a.album_name }}" target="_blank" rel="noopener"
+             class="flex-1 text-center mono text-[10px] uppercase px-2 py-1.5 rounded bg-gray-800 text-gray-400 border border-gray-700 hover:text-white">Apple ↗</a>
+        </div>
+      </div>
+    </div>
+
+    <!-- Right: liner notes column -->
+    <div class="space-y-6 text-xs leading-relaxed">
+
+      <!-- APP-20 narrative (golden row) or APP-16 fallback description -->
+      <section id="section-narrative">
+        <h4 class="text-[10px] font-mono uppercase tracking-wider text-gray-400 font-bold mb-2">Album Narrative &amp; Critical Reception</h4>
+
+        {% if a.narrative and a.narrative.pull_quote %}
+        <blockquote class="border-l-2 border-emerald-500/60 pl-3 my-3">
+          <p class="italic text-base text-gray-200 leading-snug">“{{ a.narrative.pull_quote }}”</p>
+          {% if a.narrative.pull_quote_source %}<cite class="not-italic mono text-[10px] text-gray-500 mt-1 block">— {{ a.narrative.pull_quote_source }}</cite>{% endif %}
+        </blockquote>
+        {% endif %}
+
+        {% if a.narrative and a.narrative.background %}
+        <h5 class="mono text-[10px] uppercase tracking-wider text-emerald-400/80 font-bold mb-1 mt-4">The Story</h5>
+        <p class="text-xs text-gray-300">{{ a.narrative.background }}</p>
+        {% elif a.album_description %}
+        <p class="italic text-sm text-gray-400 mt-3">{{ a.album_description }}</p>
+        {% endif %}
+
+        {% if a.narrative and a.narrative.sound_and_style %}
+        <h5 class="mono text-[10px] uppercase tracking-wider text-emerald-400/80 font-bold mb-1 mt-4">The Sound</h5>
+        <p class="text-xs text-gray-300">{{ a.narrative.sound_and_style }}</p>
+        {% endif %}
+
+        {% if a.descriptive_tags %}
+        <div class="flex flex-wrap items-center gap-1.5 my-2">
+          {% for tag in a.descriptive_tags %}
+          <span class="mono text-[9px] uppercase px-2 py-0.5 rounded-full bg-gray-800 text-gray-400 border border-gray-700">{{ tag }}</span>
+          {% endfor %}
+        </div>
+        {% endif %}
+      </section>
+
+      <!-- Critical reception panel -->
+      {% if a.reception %}
+      <section id="section-reception" class="bg-gray-800/40 rounded-lg border border-gray-800 p-4">
+        <h4 class="text-[10px] font-mono uppercase tracking-wider text-gray-400 font-bold mb-2">Critical Reception</h4>
+        <ul class="space-y-1.5">
+          {% for r in a.reception %}
+          <li class="flex items-start gap-2 text-[11px] text-gray-400">
+            <span class="text-emerald-400 mt-0.5">▸</span>
+            <span class="flex-1">“{{ r.quote }}”{% if r.score %} <span class="mono text-gray-500">({{ r.score }})</span>{% endif %}
+              {% if r.url %}<a href="{{ r.url }}" target="_blank" rel="noopener" class="mono text-[10px] text-gray-600 hover:text-emerald-400">— {{ r.publication }} ↗</a>{% endif %}
+            </span>
+          </li>
+          {% endfor %}
+        </ul>
+        {% if a.narrative and a.narrative.legacy %}
+        <p class="italic text-[11px] text-gray-500 mt-3">{{ a.narrative.legacy }}</p>
+        {% endif %}
+      </section>
+      {% elif a.narrative and a.narrative.legacy %}
+      <p class="italic text-[11px] text-gray-500">{{ a.narrative.legacy }}</p>
+      {% endif %}
+
+      <!-- Tracklisting (APP-01) -->
+      {% if sides and (sides['Side A'] or sides['Side B']) %}
+      <section id="section-tracklist" class="pt-2">
+        <h4 class="text-[10px] font-mono uppercase tracking-wider text-gray-400 font-bold mb-2 flex items-center justify-between">
+          <span>12" Gatefold Tracklisting &amp; Side Splits</span>
+        </h4>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          {% for side_name, side_tracks in sides.items() %}
+          {% if side_tracks %}
+          <div class="bg-gray-900/60 border border-gray-800 rounded-lg p-3">
+            <p class="mono text-[10px] text-emerald-400 font-bold mb-1">{{ side_name | upper }}</p>
+            <ol class="space-y-1 text-[11px] text-gray-400 list-decimal list-inside">
+              {% for t in side_tracks %}<li>{{ t.name }}</li>{% endfor %}
+            </ol>
+          </div>
+          {% endif %}
+          {% endfor %}
+        </div>
+      </section>
+      {% endif %}
+
+      <!-- Listening history: plays per month (last 24 months) -->
+      {% if a.monthly_plays %}
+      <section id="section-plays" class="pt-2">
+        <h4 class="text-[10px] font-mono uppercase tracking-wider text-gray-400 font-bold mb-2 flex items-center justify-between">
+          <span>Listening History · Plays per Month</span>
+          <span class="text-emerald-400 font-mono">{{ a.total_plays }} plays</span>
+        </h4>
+        <div class="bg-gray-900/60 border border-gray-800 rounded-lg p-4">
+          {% set max_plays = (a.monthly_plays | map(attribute='plays') | max) %}
+          {% set n = a.monthly_plays | length %}
+          {% set w = (700 / n) - 4 %}
+          <svg viewBox="0 0 720 140" class="w-full h-auto" role="img" aria-label="Album plays per month bar chart">
+            <g stroke="#1f2937" stroke-width="1">
+              <line x1="0" y1="10" x2="720" y2="10"/><line x1="0" y1="60" x2="720" y2="60"/><line x1="0" y1="110" x2="720" y2="110"/>
+            </g>
+            {% for m in a.monthly_plays %}
+            {% set h = [((m.plays / max_plays) * 100) | round | int, 4] | max %}
+            {% set is_recent = loop.index > n - 4 %}
+            <rect x="{{ loop.index0 * (w + 4) + 2 }}" y="{{ (110 - h) | int }}" width="{{ w | int }}" height="{{ h }}" rx="2"
+                  fill="{{ '#34d399' if is_recent else '#374151' }}"></rect>
+            {% endfor %}
+            {% for m in a.monthly_plays %}{% if loop.index0 % 6 == 0 %}
+            <text x="{{ loop.index0 * (w + 4) + 2 }}" y="135" fill="#6b7280" font-family="ui-monospace, monospace" font-size="9">{{ m.month[5:] }}</text>
+            {% endif %}{% endfor %}
+          </svg>
+          <p class="mono text-[9px] text-gray-600 mt-2"><span class="text-emerald-400">■</span> last 3 months · source: local listening telemetry</p>
+        </div>
+      </section>
+      {% endif %}
+
+      <!-- Personnel (APP-16) -->
+      {% if a.personnel %}
+      <section id="section-personnel">
+        <h4 class="text-[10px] font-mono uppercase tracking-wider text-gray-400 font-bold mb-2">Production &amp; Personnel Credits</h4>
+        <p class="text-[11px] text-gray-400">{{ a.personnel | replace(' • ', '<br>') | safe }}</p>
+      </section>
+      {% endif %}
+
+      <!-- Provenance footer -->
+      <section id="section-provenance" class="pt-2 border-t border-gray-800/60">
+        {% set sources = [] %}
+        {% if a.narrative %}{% if a.narrative.background %}{% if 'Wikipedia' not in sources %}{% set _ = sources.append('Wikipedia') %}{% endif %}{% endif %}{% endif %}
+        {% if a.reception %}{% set _ = sources.append('CritiqueBrainz / web reviews') %}{% endif %}
+        {% if a.wikipedia_url %}
+        <p class="mono text-[9px] text-gray-600 mt-2">
+          Compiled from
+          {% if a.wikipedia_url %}<a href="{{ a.wikipedia_url }}" target="_blank" rel="noopener" class="underline decoration-dotted hover:text-emerald-400">Wikipedia</a> · {% endif %}
+          {% if a.discogs_url %}<a href="{{ a.discogs_url }}" target="_blank" rel="noopener" class="underline decoration-dotted hover:text-emerald-400">Discogs</a>{% endif %}
+        </p>
+        {% endif %}
+      </section>
+    </div>
+  </div>
+</div>
+
+<div class="max-w-6xl mx-auto px-6 pb-10">
+  <p class="mono text-[10px] text-gray-600">
+    Full-page gatefold (APP-20): <span class="text-gray-400">/album/{{ a.album_id }}</span> · canonical key <span class="text-gray-400">{{ a.canonical_album_key }}</span>
+  </p>
+</div>
+
+</body>
+</html>
