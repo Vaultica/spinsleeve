@@ -80,7 +80,7 @@ def fetch_album_page(album_id: str, user_id: str = None) -> dict:
 
     # Listening history: plays per month, last 24 months (always present for owned albums)
     plays_rows = list(bq.query(f"""
-        SELECT FORMAT_DATE('%%Y-%%m', DATE_TRUNC played_month) AS month, COUNT(*) AS plays
+        SELECT FORMAT_DATE('%Y-%m', played_month) AS month, COUNT(*) AS plays
         FROM (
           SELECT DATE_TRUNC(DATE(played_at), MONTH) AS played_month
           FROM `{PROJECT_ID}.{DATASET_V2}.playback_history`
