@@ -195,6 +195,25 @@ The APP-16-inside pattern proven by the APP-25 description backfill:
   genres reads today); styles coverage ≥ 90%; `Other / Unclassified` ≤ 2%.
 - **Unit tests** in CI (`tests/test_vibe_negation.py` + fallback coverage).
 
+### 4.1 Golden-panel strengthening queue
+
+The panel's weakness profile (audited 2026-12): two accepted failures, four
+honesty probes with no content gates, and seven queries that pass on count
+floors alone (uni-01, uni-08, uni-10, uni-29..32) — i.e. "passing" does not
+mean "relevant" (uni-33..35 passed the panel while failing the manual
+relevance assessment). Remediation, in order:
+
+1. **Convert count-floor queries to content-asserted** using the user's
+   filled-in §1.4 template values (blocked on those values).
+2. **Add queries for the zero-coverage types**: `[acclaim]`,
+   `[telemetry: unplayed]`, bare `[artist name]`, pure `[mood]`.
+3. **Fix the uni-22 key typo** (`equires_universe_family`) — check the
+   harness's family gate behavior first so enabling it doesn't surprise us.
+4. **Accepted limits stay as tripwires, not fixes**: uni-16 (title-anchored
+   albums outrank canonical artists — the live LLM rerank's job, kept
+   un-patched to avoid mainstream drift) and uni-21 (no location data plane
+   exists in any corpus — out of APP-28 scope; would need a new field).
+
 ## 5. Parked escalation (not part of this program)
 
 **Embedder swap (MiniLM → Qwen3-Embedding-0.6B)** — the semantic fix for
