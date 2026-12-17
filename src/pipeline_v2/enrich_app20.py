@@ -352,7 +352,7 @@ def run(batch_size: int, dry_run: bool) -> int:
     logger.info("=== APP-20 Stage R1: Tier A raw collectors → %s.%s ===", PROJECT_ID, DATASET_V2)
     bq = bigquery.Client(project=PROJECT_ID)
 
-    df = get_candidate_albums(bq, batch_limit=batch_size)
+    df = get_candidate_albums(bq, batch_limit=batch_size, re_enrich=True)
     if df.empty:
         logger.info("No candidate albums. Done.")
         return 0
