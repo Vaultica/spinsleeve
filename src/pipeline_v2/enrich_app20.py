@@ -154,7 +154,11 @@ def fetch_wikidata_album(wiki_title: Optional[str]) -> Dict[str, Any]:
 
     # P444 review score with referenced source
     for cl in claims.get("P444", []):
-        amount = (cl.get("mainsnak", {}).get("datavalue", {}) or {}).get("value", {}).get("amount")
+        if not isinstance(cl, dict):
+            continue
+        dv = ((cl.get("mainsnak") or {}).get("datavalue") or {})
+        value = dv.get("value")
+        amount = value.get("amount") if isinstance(value, dict) else value
         if amount:
             data["review_score"] = amount.lstrip("+")
             src = cl.get("references", [{}])[0].get("snaks", {})
