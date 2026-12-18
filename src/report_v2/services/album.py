@@ -138,45 +138,49 @@ def fetch_album_page(album_id: str, user_id: str = None) -> dict:
     return result
 
 
-_monthly_plays_cache = {}  # canonical_album_key -> (monotonic_ts, monthly list)
+def _monotonic():
+    import time as _t
+    return _t.monotonic()
 
 
-def fetch_album_monthly_plays(album_id: str) -> dict:
-    """Plays per month for the last 24 months. Separate endpoint + cache because
-    it scans all playback_history (~seconds) and must never block page render."""
-    import time as _time
+def fetch_album_narrative(album_id: str) -> dict:
+    """Golden narrative row for an album — the one thing the crate doesn't hold client-side.
+    Single clustered read + memory cache; powers the soft-nav gatefold overlay (spec §3.2)."""
+    import json as _json
     bq = bigquery.Client(project=PROJECT_ID)
-
-    q_key = f"""
-    SELECT ANY_VALUE(COALESCE(NULLIF(canonical_album_key, ''),
-      CONCAT(LOWER(TRIM(artist_name)), '::', LOWER(TRIM(album_name))))) AS canonical_album_key
-    FROM `{PROJECT_ID}.{DATASET_V2}.user_saved_albums`
-    WHERE album_id = @album_id
-    """
-    rows = list(bq.query(q_key, job_config=bigquery.QueryJobConfig(
+    rows = list(bq.query(f"""
+        SELECT ANY_VALUE(COALESCE(NULLIF(a.canonical_album_key, ''),
+          CONCAT(LOWER(TRIM(a.artist_name)), '::', LOWER(TRIM(a.album_name))))) AS canonical_album_key
+        FROM `{PROJECT_ID}.{DATASET_V2}.user_saved_albums` a
+        WHERE a.album_id = @album_id
+    """, job_config=bigquery.QueryJobConfig(
         query_parameters=[bigquery.ScalarQueryParameter("album_id", "STRING", album_id)])).result())
     canon = rows[0]["canonical_album_key"] if rows else None
     if not canon:
-        return {"status": "not_found", "monthly_plays": [], "total_plays": 0}
+        return {"status": "not_found", "narrative": None}
 
-    cached = _monthly_plays_cache.get(canon)
-    if cached and (_time.monotonic() - cached[0]) < PAGE_CACHE_TTL_SECONDS:
-        return {"status": "success", **cached[1]}
-
-    t0 = _time.monotonic()
-    plays_rows = list(bq.query(f"""
-        SELECT FORMAT_DATE('%Y-%m', played_month) AS month, COUNT(*) AS plays
-        FROM (
-          SELECT DATE_TRUNC(DATE(played_at), MONTH) AS played_month
-          FROM `{PROJECT_ID}.{DATASET_V2}.playback_history`
-          WHERE COALESCE(NULLIF(canonical_album_key, ''), CONCAT(LOWER(TRIM(artist_name)), '::', LOWER(TRIM(album_name)))) = @key
-            AND played_at >= TIMESTAMP(DATE_SUB(CURRENT_DATE(), INTERVAL 24 MONTH))
-        )
-        GROUP BY played_month ORDER BY played_month
+    cached = _narrative_memory_cache.get(canon)
+    if cached and (_monotonic() - cached[0]) < PAGE_CACHE_TTL_SECONDS:
+        narrative = cached[1]
+        if narrative and isinstance(narrative.get("critical_reception"), str):
+            try:
+                import json as _j
+                narrative["critical_reception"] = _j.loads(narrative["critical_reception"])
+            except (ValueError, TypeError):
+                narrative["critical_reception"] = []
+        return {"status": "success", "narrative": narrative}
+    n_rows = list(bq.query(f"""
+        SELECT background, sound_and_style, legacy, pull_quote, pull_quote_source,
+               critical_reception, provenance, narrative_quality_score
+        FROM `{PROJECT_ID}.{DATASET_V2}.album_narrative`
+        WHERE canonical_album_key = @key ORDER BY generated_at DESC LIMIT 1
     """, job_config=bigquery.QueryJobConfig(
         query_parameters=[bigquery.ScalarQueryParameter("key", "STRING", canon)])).result())
-    monthly = [{"month": row["month"], "plays": int(row["plays"])} for row in plays_rows if row["month"]]
-    payload = {"monthly_plays": monthly, "total_plays": sum(m["plays"] for m in monthly)}
-    logger.info("monthly plays for %s in %.0fms", canon, (_time.monotonic() - t0) * 1000)
-    _monthly_plays_cache[canon] = (_time.monotonic(), payload)
-    return {"status": "success", **payload}
+    narrative = dict(n_rows[0]) if n_rows else None
+    if narrative and narrative.get("critical_reception"):
+        try:
+            narrative["critical_reception"] = _json.loads(narrative["critical_reception"])
+        except (ValueError, TypeError):
+            narrative["critical_reception"] = []
+    _narrative_memory_cache[canon] = (_monotonic(), narrative)
+    return {"status": "success", "narrative": narrative}

@@ -13,12 +13,12 @@ from routes.auth import login_required
 album_bp = Blueprint("album", __name__)
 
 
-@album_bp.route("/api/album/<album_id>/plays")
-@album_bp.route("/beta/api/album/<album_id>/plays")
-def api_album_plays(album_id):
-    """Async listening-history for the album page (slow scan, cached, never blocks render)."""
-    from services.album import fetch_album_monthly_plays
-    return fetch_album_monthly_plays(album_id)
+@album_bp.route("/api/album/<album_id>/narrative")
+@album_bp.route("/beta/api/album/<album_id>/narrative")
+def api_album_narrative(album_id):
+    """Golden narrative for the soft-nav gatefold overlay (crate data covers the rest)."""
+    from services.album import fetch_album_narrative
+    return fetch_album_narrative(album_id)
 
 
 @album_bp.route("/album/<album_id>")

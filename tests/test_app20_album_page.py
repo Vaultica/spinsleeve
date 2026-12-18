@@ -45,7 +45,6 @@ class TestAlbumPageTemplate(unittest.TestCase):
         self.assertIn("The Story", html)
         self.assertIn("Critical Reception", html)
         self.assertIn("SIDE A", html)
-        self.assertIn("Listening History", html)
         self.assertIn("Personnel", html)
         self.assertIn("/album/a1", html)
 
@@ -63,8 +62,7 @@ class TestAlbumPageTemplate(unittest.TestCase):
         self.assertIn("Rare Album", html)  # page still renders
         self.assertNotIn("The Story", html)
         self.assertNotIn('id="section-reception"', html)
-        # plays section exists but hidden until async data arrives
-        self.assertIn('id="section-plays" class="pt-2 hidden"', html)
+        self.assertNotIn('id="section-plays"', html)  # listening history dropped from page
         self.assertNotIn('id="section-personnel"', html)
         self.assertNotIn("SIDE A", html)
 

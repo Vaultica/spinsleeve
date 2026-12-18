@@ -157,17 +157,6 @@
       </section>
       {% endif %}
 
-      <!-- Listening history: plays per month — async (slow telemetry scan, cached server-side) -->
-      <section id="section-plays" class="pt-2 hidden">
-        <h4 class="text-[10px] font-mono uppercase tracking-wider text-gray-400 font-bold mb-2 flex items-center justify-between">
-          <span>Listening History · Plays per Month</span>
-          <span id="playsTotal" class="text-emerald-400 font-mono"></span>
-        </h4>
-        <div class="bg-gray-900/60 border border-gray-800 rounded-lg p-4 overflow-x-auto">
-          <div id="playsChartWrap" class="mono text-[9px] text-gray-600">loading listening history…</div>
-          <p class="mono text-[9px] text-gray-600 mt-2"><span class="text-emerald-400">■</span> last 3 months · plays per month · last 24 months</p>
-        </div>
-      </section>
 
       <!-- Personnel (APP-16) -->
       {% if a.personnel %}
@@ -267,36 +256,6 @@
     toggleFullPlay();
   }
 
-  // Async listening history: page renders instantly; chart fills in when ready
-  fetch(`/api/album/{{ a.album_id }}/plays`)
-    .then(r => r.json())
-    .then(d => {
-      const months = d.monthly_plays || [];
-      document.getElementById('playsTotal').innerText = `${d.total_plays || 0} plays`;
-      if (!months.length) return;  // no data -> section stays hidden
-      const section = document.getElementById('section-plays');
-      section.classList.remove('hidden');
-      const max = Math.max(...months.map(m => m.plays), 1);
-      const pitch = Math.max(30, Math.round(700 / months.length));
-      const W = months.length * pitch + 10;
-      let bars = '';
-      months.forEach((m, i) => {
-        const h = Math.max(Math.round(m.plays / max * 88), 3);
-        const recent = i >= months.length - 3;
-        const cx = i * pitch + pitch / 2 + 2;
-        bars += `<rect x="${i * pitch + 2}" y="${110 - h}" width="${Math.max(pitch - 6, 8)}" height="${h}" rx="2" fill="${recent ? '#34d399' : '#4b5563'}"></rect>`
-              + `<text x="${cx}" y="${104 - h}" fill="#9ca3af" font-size="9" text-anchor="middle" font-family="inherit">${m.plays}</text>`
-              + `<text x="${cx}" y="130" fill="#6b7280" font-size="9" text-anchor="middle" font-family="inherit">${m.month.slice(5)}</text>`;
-      });
-      document.getElementById('playsChartWrap').innerHTML =
-        `<svg viewBox="0 0 ${W} 150" class="w-full h-auto" role="img" aria-label="Album plays per month bar chart">
-          <g stroke="#1f2937" stroke-width="1">
-            <line x1="0" y1="20" x2="${W}" y2="20"/><line x1="0" y1="65" x2="${W}" y2="65"/><line x1="0" y1="110" x2="${W}" y2="110"/>
-          </g>${bars}
-          <text x="0" y="144" fill="#6b7280" font-size="8" font-family="inherit">month (YY-MM) · ${months[0].month} → ${months[months.length - 1].month}</text>
-        </svg>`;
-    })
-    .catch(() => {});  // chart absent -> section stays hidden (no empty sections)
 </script>
 
 <div class="max-w-6xl mx-auto px-6 pb-10">
