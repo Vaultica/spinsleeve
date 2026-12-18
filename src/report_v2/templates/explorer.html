@@ -1336,7 +1336,7 @@
                     <button onclick="gfPlayFull(this, this.dataset)" data-album-id="${esc(a.album_id)}" data-album-name="${esc(a.album_name)}" data-artist="${esc(a.album_artist_name)}" data-cover="${esc(a.album_image_url)}" class="mono mt-4 w-full text-[10px] uppercase tracking-wider px-2 py-2 rounded bg-emerald-600/20 text-emerald-400 border border-emerald-600/40 hover:bg-emerald-600/30" style="font-family:ui-monospace,Menlo,monospace;">▶ Play Full Album</button>
                     <div class="flex gap-2 mt-3">
                         <a href="${esc(a.album_url)}" target="_blank" rel="noopener" class="flex-1 text-center mono text-[10px] uppercase px-2 py-1.5 rounded bg-[#1DB954]/10 text-[#1DB954] border border-[#1DB954]/30 hover:bg-[#1DB954]/20" style="font-family:ui-monospace,Menlo,monospace;">Spotify ↗</a>
-                        <a href="https://en.wikipedia.org/?search=${encodeURIComponent(a.album_artist_name + ' ' + a.album_name)}" target="_blank" rel="noopener" class="flex-1 text-center mono text-[10px] uppercase px-2 py-1.5 rounded bg-gray-800 text-gray-400 border border-gray-700 hover:text-white" style="font-family:ui-monospace,Menlo,monospace;">Wiki ↗</a>
+                        <a href="https://music.apple.com/search?term=${encodeURIComponent(a.album_artist_name + ' ' + a.album_name)}" target="_blank" rel="noopener" class="flex-1 text-center mono text-[10px] uppercase px-2 py-1.5 rounded bg-gray-800 text-gray-400 border border-gray-700 hover:text-white" style="font-family:ui-monospace,Menlo,monospace;">Apple ↗</a>
                     </div>
                 </div></div>
                 <div class="text-xs leading-relaxed">
