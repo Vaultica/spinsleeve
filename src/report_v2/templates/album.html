@@ -40,24 +40,21 @@
         <p class="text-sm font-semibold text-emerald-400 mt-0.5">{{ a.artist_name }}</p>
         <p class="mono text-[10px] text-gray-500 mt-1">{{ a.label or '' }}{% if a.label and a.release_year %} · {% endif %}{{ a.release_year or '' }}</p>
 
-        <!-- SpinSleeve 30s needle-drop player -->
-        <div class="mt-4 bg-gray-950/70 border border-gray-800 rounded-lg p-4 flex flex-col items-center">
-          <div id="platter" class="relative w-36 h-36 rounded-full flex items-center justify-center shadow-2xl"
-               style="background: radial-gradient(circle, #1a1a1a 0%, #111 60%, #000 100%); box-shadow: inset 0 0 0 2px #222, inset 0 0 0 8px #1c1c1c, inset 0 0 0 16px #181818, inset 0 0 0 24px #141414, inset 0 0 0 32px #101010;">
-            {% if a.image_url %}
-            <img src="{{ a.image_url }}" alt="" id="platterImg" class="w-16 h-16 rounded-full object-cover border-2 border-gray-800">
-            {% else %}
-            <div class="w-16 h-16 rounded-full bg-gray-900 border-2 border-gray-800 flex items-center justify-center">
-              <div class="w-4 h-4 rounded-full bg-emerald-500/80"></div>
+        <!-- 30s audio preview — same compact bar as the gatefold modal -->
+        <div class="mt-4 p-3 rounded-2xl bg-black/40 border border-gray-800 flex flex-col gap-2">
+          <div class="flex items-center gap-3">
+            <button id="needleBtn" onclick="toggleNeedle()" class="w-10 h-10 rounded-full bg-emerald-500 hover:bg-emerald-400 text-black flex items-center justify-center text-sm shrink-0">▶</button>
+            <div class="flex-1 min-w-0">
+              <p id="needleTrack" class="text-xs font-bold text-white truncate">30-Second Audio Preview</p>
+              <p class="text-[10px] text-gray-400">iTunes Audio Snippet</p>
             </div>
-            {% endif %}
+            <span id="needleTime" class="text-[10px] font-mono text-gray-400">0:00 / 0:30</span>
           </div>
-          <div class="w-full mt-3">
-            <p class="mono text-[10px] text-gray-500 truncate" id="needleTrack">30-Second Needle-Drop</p>
-            <div class="h-1.5 bg-gray-800 rounded-full mt-1.5 overflow-hidden"><div id="needleProgress" class="h-full bg-[#1DB954] w-0"></div></div>
+          <div class="relative w-full bg-gray-800/80 h-2 rounded-full overflow-hidden cursor-pointer">
+            <div id="needleProgress" class="h-full bg-[#1DB954] rounded-full w-0 transition-[width] duration-100 pointer-events-none"></div>
           </div>
-          <button id="needleBtn" onclick="toggleNeedle()" class="mt-3 w-10 h-10 rounded-full bg-emerald-600 hover:bg-emerald-500 text-white flex items-center justify-center text-sm shrink-0">▶</button>
-          <button id="fullPlayBtn" onclick="toggleFullPlay()" class="mt-2 mono text-[10px] uppercase tracking-wider px-3 py-1.5 rounded bg-gray-800 text-gray-300 border border-gray-700 hover:text-white hover:border-emerald-500/50 w-full">▶ Play Full Album</button>
+        </div>
+        <button id="fullPlayBtn" onclick="toggleFullPlay()" class="mt-3 mono text-[10px] uppercase tracking-wider px-3 py-1.5 rounded bg-gray-800 text-gray-300 border border-gray-700 hover:text-white hover:border-emerald-500/50 w-full">▶ Play Full Album</button>
           <p id="fullPlayStatus" class="mono text-[9px] text-gray-600 mt-1.5 text-center">Spotify Premium · plays on this device</p>
         </div>
         <audio id="needleAudio" preload="none"></audio>
@@ -207,10 +204,8 @@
   const needleBtn = document.getElementById('needleBtn');
   const needleProgress = document.getElementById('needleProgress');
   const needleTrack = document.getElementById('needleTrack');
-  const platter = document.getElementById('platter');
-  const spinStyle = document.createElement('style');
-  spinStyle.textContent = '@keyframes platterSpin { from { transform: rotate(0deg);} to { transform: rotate(360deg);} }';
-  document.head.appendChild(spinStyle);
+  const needleTime = document.getElementById('needleTime');
+  const fmt = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 
   async function toggleNeedle() {
     if (!needle.src) {
@@ -226,12 +221,15 @@
     if (needle.paused) { needle.play(); } else { needle.pause(); }
   }
 
-  needle.onplay = () => { needleBtn.innerText = '❚❚'; platter.style.animation = 'platterSpin 2s linear infinite'; };
-  needle.onpause = () => { needleBtn.innerText = '▶'; platter.style.animation = 'none'; };
+  needle.onplay = () => { needleBtn.innerText = '❚❚'; };
+  needle.onpause = () => { needleBtn.innerText = '▶'; };
   needle.ontimeupdate = () => {
-    if (needle.duration) needleProgress.style.width = (needle.currentTime / needle.duration * 100) + '%';
+    if (needle.duration) {
+      needleProgress.style.width = (needle.currentTime / needle.duration * 100) + '%';
+      needleTime.innerText = `${fmt(needle.currentTime)} / ${fmt(needle.duration)}`;
+    }
   };
-  needle.onended = () => { needle.currentTime = 0; };
+  needle.onended = () => { needle.currentTime = 0; needleProgress.style.width = '0%'; needleTime.innerText = '0:00 / 0:30'; };
 
   // 30s snippet per tracklisting row (same fallback chain as the crate modal)
   function playTrackSnippet(previewUrl, trackName, artistName) {
@@ -247,7 +245,7 @@
   }
   function stopFullIfPlaying() {
     const btn = document.getElementById('fullPlayBtn');
-    if (btn && btn.innerText.includes('Spinning')) { ttPlaying = false; btn.innerText = '▶ Play Full Album'; platter.style.animation = 'none'; }
+    if (btn && btn.innerText.includes('Spinning')) { ttPlaying = false; btn.innerText = '▶ Play Full Album'; }
   }
 
   // ---- Full-length playback via the existing APP-08 turntable backend ----
@@ -264,7 +262,7 @@
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action: 'toggle' }),
       });
-      if (res.ok) { ttPlaying = false; btn.innerText = '▶ Play Full Album'; platter.style.animation = 'none'; status.innerText = 'Paused · SpinSleeve Turntable'; }
+      if (res.ok) { ttPlaying = false; btn.innerText = '▶ Play Full Album'; status.innerText = 'Paused · SpinSleeve Turntable'; }
       else { btn.innerText = '❚❚ Pause Album'; status.innerText = 'Pause failed (' + res.status + ')'; }
       return;
     }
@@ -278,7 +276,6 @@
     if (res.ok) {
       ttPlaying = true;
       btn.innerText = '❚❚ Pause Album';
-      platter.style.animation = 'platterSpin 2s linear infinite';
       status.innerText = '▶ spinning · SpinSleeve Turntable';
       needleTrack.innerText = '{{ a.album_name }}';
     } else {
