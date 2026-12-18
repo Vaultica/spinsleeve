@@ -1293,15 +1293,45 @@
         }
 
         function gfScoreChips(a) {
-            const chips = [];
-            if (a.metacritic_score) chips.push(`Metacritic ${a.metacritic_score}`);
-            if (a.pitchfork_score) chips.push(`Pitchfork ${a.pitchfork_score}`);
-            if (a.allmusic_score) chips.push(`AllMusic ${a.allmusic_score}`);
-            if (a.guardian_score) chips.push(`Guardian ${a.guardian_score}`);
-            if (a.discogs_rating) chips.push(`Discogs ${Number(a.discogs_rating).toFixed(1)}/5`);
+            const term = encodeURIComponent(`${a.album_artist_name} ${a.album_name}`);
+            const chipDefs = [
+                ['Metacritic', a.metacritic_score, `https://www.metacritic.com/search/${term}?category=13`],
+                ['Pitchfork', a.pitchfork_score, `https://pitchfork.com/search/?query=${term}`],
+                ['AllMusic', a.allmusic_score, `https://www.allmusic.com/search/albums/${term}`],
+                ['Guardian', a.guardian_score, `https://www.theguardian.com/search?q=${term}+album+review`],
+                ['Discogs', a.discogs_rating ? `${Number(a.discogs_rating).toFixed(1)}/5` : null, a.discogs_url || `https://www.discogs.com/search/?q=${term}`],
+            ];
+            const chips = chipDefs.filter(([label, val]) => val)
+                                  .map(([label, val, url]) => `<a href="${esc(url)}" target="_blank" rel="noopener" class="mono text-[10px] px-2 py-0.5 rounded bg-gray-800 text-gray-300 border border-gray-700 hover:text-emerald-400 hover:border-emerald-500/40 transition" style="font-family:ui-monospace,Menlo,monospace;">${label} ${esc(val)} ↗</a>`);
             if (!chips.length) return '';
-            return `<div class="flex flex-wrap gap-2 mt-4">` + chips.map(c => `<span class="mono text-[10px] px-2 py-0.5 rounded bg-gray-800 text-gray-300 border border-gray-700" style="font-family:ui-monospace,Menlo,monospace;">${esc(c)}</span>`).join('') + `</div>`;
+            return `<div class="flex flex-wrap gap-2 mt-4">` + chips.join('') + `</div>`;
         }
+
+        async function gfTogglePreview(btn, album) {
+            const trackEl = document.getElementById('gfPreviewTrack');
+            const key = `${a_key(album.artist || album.album_artist_name)}::${a_key(album.album_name)}`;
+            if (btn.dataset.playing === '1') { stopPreview(); btn.dataset.playing = '0'; btn.innerText = '▶'; return; }
+            btn.innerText = '…';
+            let data = previewUrlCache.get(key);
+            if (!data) {
+                try {
+                    const artist = encodeURIComponent(album.album_artist_name);
+                    const albumName = encodeURIComponent(album.album_name);
+                    const res = await fetch(`${GF_PREFIX}/api/preview?artist=${artist}&album=${albumName}`);
+                    data = await res.json();
+                    previewUrlCache.set(key, data);
+                } catch (e) { btn.innerText = '▶'; return; }
+            }
+            if (data && data.preview_url) {
+                activeAudio.src = data.preview_url;
+                currentHoverKey = key;  // so stopPreview/hover logic stays coherent
+                activeAudio.play().then(() => {
+                    btn.dataset.playing = '1'; btn.innerText = '❚❚';
+                    trackEl.innerText = data.track_name || 'Preview Snippet';
+                }).catch(() => { btn.innerText = '▶'; });
+            } else { btn.innerText = '▶'; }
+        }
+        function a_key(s) { return String(s || '').toLowerCase(); }
 
         function gfPersonnelHTML(a) {
             const p = a.personnel || [];
@@ -1332,6 +1362,15 @@
                     <h1 class="text-2xl font-black text-white leading-tight mt-4">${esc(a.album_name)}</h1>
                     <p class="text-sm font-semibold text-emerald-400 mt-0.5">${esc(a.album_artist_name)}</p>
                     <p class="mono text-[10px] text-gray-500 mt-1" style="font-family:ui-monospace,Menlo,monospace;">${esc(a.release_year || '')}</p>
+                    <div class="mt-4 p-3 rounded-2xl bg-black/40 border border-gray-800 flex flex-col gap-2">
+                      <div class="flex items-center gap-3">
+                        <button onclick="gfTogglePreview(this, currentGatefoldAlbum)" class="w-10 h-10 rounded-full bg-emerald-500 hover:bg-emerald-400 text-black flex items-center justify-center text-sm shrink-0">▶</button>
+                        <div class="flex-1 min-w-0">
+                          <p id="gfPreviewTrack" class="text-xs font-bold text-white truncate">30-Second Audio Preview</p>
+                          <p class="text-[10px] text-gray-400">iTunes Audio Snippet</p>
+                        </div>
+                      </div>
+                    </div>
                     ${gfScoreChips(a)}
                     <button onclick="gfPlayFull(this, this.dataset)" data-album-id="${esc(a.album_id)}" data-album-name="${esc(a.album_name)}" data-artist="${esc(a.album_artist_name)}" data-cover="${esc(a.album_image_url)}" class="mono mt-4 w-full text-[10px] uppercase tracking-wider px-2 py-2 rounded bg-emerald-600/20 text-emerald-400 border border-emerald-600/40 hover:bg-emerald-600/30" style="font-family:ui-monospace,Menlo,monospace;">▶ Play Full Album</button>
                     <div class="flex gap-2 mt-3">
@@ -1359,7 +1398,10 @@
             else { btn.innerText = '▶ Play Full Album'; showToastHint(); }
         }
 
+        let currentGatefoldAlbum = null;
+
         async function openAlbumPage(album) {
+            currentGatefoldAlbum = album;
             const overlay = document.getElementById('gatefoldPageOverlay');
             const content = document.getElementById('gatefoldPageContent');
             isModalOpen = true;  // suppress hover-preview while reading
@@ -1378,6 +1420,7 @@
         }
 
         function closeAlbumPage() {
+            stopPreview();
             document.getElementById('gatefoldPageOverlay').classList.add('hidden');
             document.getElementById('gatefoldPageContent').innerHTML = '';
             document.body.style.overflow = '';
