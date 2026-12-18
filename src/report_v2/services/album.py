@@ -97,15 +97,23 @@ def fetch_album_page(album_id: str, user_id: str = None) -> dict:
             reception = []
 
     # Score chips: prefer wikidata/discogs over scraped column scores
+    search_term = f"{r['artist_name']} {r['album_name']}"
+    review_search_urls = {
+        "Metacritic": f"https://www.metacritic.com/search/{search_term}?category=13",
+        "Pitchfork": f"https://pitchfork.com/search/?query={search_term}",
+        "AllMusic": f"https://www.allmusic.com/search/albums/{search_term}",
+        "Guardian": f"https://www.theguardian.com/search?q={search_term}+album+review",
+    }
     score_chips = []
     for label, val in (
         ("Metacritic", r["metacritic_score"]), ("Pitchfork", r["pitchfork_score"]),
         ("AllMusic", r["allmusic_score"]), ("Guardian", r["guardian_score"]),
     ):
         if val:
-            score_chips.append({"label": label, "score": str(val)})
+            score_chips.append({"label": label, "score": str(val), "url": review_search_urls[label]})
     if r["discogs_rating"]:
-        score_chips.append({"label": "Discogs", "score": f"{float(r['discogs_rating']):.1f}/5"})
+        score_chips.append({"label": "Discogs", "score": f"{float(r['discogs_rating']):.1f}/5",
+                            "url": r["discogs_url"] or f"https://www.discogs.com/search/?q={search_term}"})
     if narrative and narrative.get("narrative_quality_score") is not None and reception:
         pass  # reception chips render in the reception panel
 
@@ -121,6 +129,7 @@ def fetch_album_page(album_id: str, user_id: str = None) -> dict:
         "album_description": r["album_description"],
         "personnel": r["personnel"],
         "macro_genre": r["macro_genre"],
+        "derived_moods": [m for m in (r["derived_moods"] or []) if m] if r["derived_moods"] else [],
         "descriptive_tags": [t for t in (r["descriptive_tags"] or []) if t] if r["descriptive_tags"] else [],
         "score_chips": score_chips,
         "wikipedia_url": r["wikipedia_url"],

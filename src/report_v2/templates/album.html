@@ -65,7 +65,8 @@
         {% if a.score_chips %}
         <div class="flex flex-wrap gap-2 mt-4">
           {% for chip in a.score_chips %}
-          <span class="mono text-[10px] px-2 py-0.5 rounded bg-gray-800 text-gray-300 border border-gray-700">{{ chip.label }} {{ chip.score }}</span>
+          <a href="{{ chip.url }}" target="_blank" rel="noopener"
+             class="mono text-[10px] px-2 py-0.5 rounded bg-gray-800 text-gray-300 border border-gray-700 hover:text-emerald-400 hover:border-emerald-500/40 transition">{{ chip.label }} {{ chip.score }} ↗</a>
           {% endfor %}
         </div>
         {% endif %}
@@ -105,8 +106,14 @@
         <p class="text-xs text-gray-300">{{ a.narrative.sound_and_style }}</p>
         {% endif %}
 
-        {% if a.descriptive_tags %}
-        <div class="flex flex-wrap items-center gap-1.5 my-2">
+        {% if a.macro_genre and a.macro_genre not in ('Other / Unclassified', 'Unknown') or a.derived_moods or a.descriptive_tags %}
+        <div class="flex flex-wrap items-center gap-1.5 mt-3">
+          {% if a.macro_genre and a.macro_genre not in ('Other / Unclassified', 'Unknown') %}
+          <span class="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 inline-flex items-center gap-1"><span class="opacity-75">🏷️</span> {{ a.macro_genre }}</span>
+          {% endif %}
+          {% for mood in a.derived_moods %}
+          <span class="px-2 py-0.5 rounded text-[10px] font-mono font-medium bg-purple-500/15 text-purple-300 border border-purple-500/30 inline-flex items-center gap-1"><span class="opacity-75">🌙</span> {{ mood }}</span>
+          {% endfor %}
           {% for tag in a.descriptive_tags %}
           <span class="mono text-[9px] uppercase px-2 py-0.5 rounded-full bg-gray-800 text-gray-400 border border-gray-700">{{ tag }}</span>
           {% endfor %}
@@ -147,8 +154,20 @@
           {% if side_tracks %}
           <div class="bg-gray-900/60 border border-gray-800 rounded-lg p-3">
             <p class="mono text-[10px] text-emerald-400 font-bold mb-1">{{ side_name | upper }}</p>
-            <ol class="space-y-1 text-[11px] text-gray-400 list-decimal list-inside">
-              {% for t in side_tracks %}<li>{{ t.name }}</li>{% endfor %}
+            <ol class="space-y-1 text-[11px] text-gray-400">
+              {% for t in side_tracks %}
+              <li onclick="playTrackSnippet('{{ t.preview_url or '' }}', '{{ t.name | replace("'", "\\'") }}', '{{ a.artist_name | replace("'", "\\'") }}')"
+                  class="group flex items-center justify-between gap-2 p-1 rounded hover:bg-emerald-500/10 cursor-pointer transition list-none">
+                <span class="flex items-center gap-2 min-w-0">
+                  <span class="mono text-[10px] text-gray-500 w-4 text-right">{{ t.track_number }}</span>
+                  <span class="truncate group-hover:text-emerald-400">{{ t.name }}</span>
+                </span>
+                <span class="flex items-center gap-2 shrink-0">
+                  <span class="mono text-[10px] text-gray-500">{{ t.duration_str or '' }}</span>
+                  <span class="text-[10px] text-emerald-400 opacity-0 group-hover:opacity-100 transition">▶</span>
+                </span>
+              </li>
+              {% endfor %}
             </ol>
           </div>
           {% endif %}
@@ -213,6 +232,23 @@
     if (needle.duration) needleProgress.style.width = (needle.currentTime / needle.duration * 100) + '%';
   };
   needle.onended = () => { needle.currentTime = 0; };
+
+  // 30s snippet per tracklisting row (same fallback chain as the crate modal)
+  function playTrackSnippet(previewUrl, trackName, artistName) {
+    stopFullIfPlaying();
+    if (previewUrl) { needle.src = previewUrl; needleTrack.innerText = trackName; needle.play(); return; }
+    fetch(`/api/preview?artist=${encodeURIComponent(artistName)}&album=${encodeURIComponent(trackName)}`)
+      .then(r => r.json())
+      .then(data => {
+        if (data.status === 'success' && data.preview_url) { needle.src = data.preview_url; needleTrack.innerText = trackName; needle.play(); }
+        else if (data.apple_music_url) { window.open(data.apple_music_url, '_blank'); }
+      })
+      .catch(() => {});
+  }
+  function stopFullIfPlaying() {
+    const btn = document.getElementById('fullPlayBtn');
+    if (btn && btn.innerText.includes('Spinning')) { ttPlaying = false; btn.innerText = '▶ Play Full Album'; platter.style.animation = 'none'; }
+  }
 
   // ---- Full-length playback via the existing APP-08 turntable backend ----
   let ttPlaying = false;
