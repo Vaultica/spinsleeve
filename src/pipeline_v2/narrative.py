@@ -37,6 +37,10 @@ PROMPT_VERSION = "app20-narrative-1.0"
 DEFAULT_MODEL = "gemini-3.5-flash-lite"
 MAX_INPUT_CHARS = 24000  # ~6k tokens, truncate longest source first
 
+def _sql_key_list(keys):
+    """SQL string list with apostrophes escaped (canonical keys may contain ')."""
+    return ",".join("'" + str(k).replace("'", "''") + "'" for k in keys)
+
 GEMINI_API_URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
 
 SYSTEM_PROMPT = """You are SpinSleeve's liner-notes editor. From the SOURCE MATERIAL for one album,
@@ -69,7 +73,7 @@ def load_raw_inputs(bq: bigquery.Client, keys: List[str]) -> Dict[str, Dict[str,
     """Latest raw row per source per album key (deduped by canonical_album_key)."""
     if not keys:
         return {}
-    key_list = ",".join(f"'{k}'" for k in keys)
+    key_list = _sql_key_list(keys)
     out: Dict[str, Dict[str, Any]] = {}
 
     def latest(table: str, cols: str, where: str = "TRUE"):
@@ -364,7 +368,7 @@ def run(batch_size: int, dry_run: bool) -> int:
         cfg2 = bigquery.LoadJobConfig(write_disposition=bigquery.WriteDisposition.WRITE_APPEND)
         bq.load_table_from_json(rows, f"{PROJECT_ID}.{DATASET_V2}.album_narrative", job_config=cfg2).result()
         # Mark golden table for cheap filtering
-        key_list = ",".join(f"'{r['canonical_album_key']}'" for r in rows)
+        key_list = _sql_key_list([r['canonical_album_key'] for r in rows])
         bq.query(f"""
         MERGE `{PROJECT_ID}.{DATASET_V2}.album_enriched_metadata` T
         USING (SELECT DISTINCT canonical_album_key k FROM UNNEST([{key_list}]) AS canonical_album_key) S

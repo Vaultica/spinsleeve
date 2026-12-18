@@ -339,7 +339,7 @@ def latest_mbids(bq_client: bigquery.Client, keys: List[str]) -> Dict[str, str]:
     """ID-first: MB release-group ids already stored by APP-16."""
     if not keys:
         return {}
-    key_list = ",".join(f"'{k}'" for k in keys)
+    key_list = ",".join("'" + str(k).replace("'", "''") + "'" for k in keys)
     q = f"""
     SELECT canonical_album_key, musicbrainz_release_id
     FROM (
