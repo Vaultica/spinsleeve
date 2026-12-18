@@ -145,42 +145,51 @@ def _monotonic():
 
 def fetch_album_narrative(album_id: str) -> dict:
     """Golden narrative row for an album — the one thing the crate doesn't hold client-side.
-    Single clustered read + memory cache; powers the soft-nav gatefold overlay (spec §3.2)."""
+    Single joined read + memory cache; powers the soft-nav gatefold overlay (spec §3.2)."""
     import json as _json
+    t0 = _monotonic()
     bq = bigquery.Client(project=PROJECT_ID)
-    rows = list(bq.query(f"""
-        SELECT ANY_VALUE(COALESCE(NULLIF(a.canonical_album_key, ''),
-          CONCAT(LOWER(TRIM(a.artist_name)), '::', LOWER(TRIM(a.album_name))))) AS canonical_album_key
-        FROM `{PROJECT_ID}.{DATASET_V2}.user_saved_albums` a
-        WHERE a.album_id = @album_id
+    n_rows = list(bq.query(f"""
+        SELECT n.background, n.sound_and_style, n.legacy, n.pull_quote, n.pull_quote_source,
+               n.critical_reception, n.provenance, n.narrative_quality_score,
+               k.canonical_album_key
+        FROM (
+          SELECT ANY_VALUE(COALESCE(NULLIF(a.canonical_album_key, ''),
+            CONCAT(LOWER(TRIM(a.artist_name)), '::', LOWER(TRIM(a.album_name))))) AS canonical_album_key
+          FROM `{PROJECT_ID}.{DATASET_V2}.user_saved_albums` a
+          WHERE a.album_id = @album_id
+        ) k
+        LEFT JOIN `{PROJECT_ID}.{DATASET_V2}.album_narrative` n
+          ON n.canonical_album_key = k.canonical_album_key
+        ORDER BY n.generated_at DESC LIMIT 1
     """, job_config=bigquery.QueryJobConfig(
         query_parameters=[bigquery.ScalarQueryParameter("album_id", "STRING", album_id)])).result())
-    canon = rows[0]["canonical_album_key"] if rows else None
-    if not canon:
+    if not n_rows or not n_rows[0]["canonical_album_key"]:
+        logger.info("narrative lookup %s: album not found (%.0fms)", album_id, (_monotonic() - t0) * 1000)
         return {"status": "not_found", "narrative": None}
+    canon = n_rows[0]["canonical_album_key"]
 
     cached = _narrative_memory_cache.get(canon)
     if cached and (_monotonic() - cached[0]) < PAGE_CACHE_TTL_SECONDS:
         narrative = cached[1]
         if narrative and isinstance(narrative.get("critical_reception"), str):
             try:
-                import json as _j
-                narrative["critical_reception"] = _j.loads(narrative["critical_reception"])
+                narrative["critical_reception"] = _json.loads(narrative["critical_reception"])
             except (ValueError, TypeError):
                 narrative["critical_reception"] = []
+        logger.info("narrative cache hit %s (%.0fms)", canon, (_monotonic() - t0) * 1000)
         return {"status": "success", "narrative": narrative}
-    n_rows = list(bq.query(f"""
-        SELECT background, sound_and_style, legacy, pull_quote, pull_quote_source,
-               critical_reception, provenance, narrative_quality_score
-        FROM `{PROJECT_ID}.{DATASET_V2}.album_narrative`
-        WHERE canonical_album_key = @key ORDER BY generated_at DESC LIMIT 1
-    """, job_config=bigquery.QueryJobConfig(
-        query_parameters=[bigquery.ScalarQueryParameter("key", "STRING", canon)])).result())
-    narrative = dict(n_rows[0]) if n_rows else None
+
+    r = n_rows[0]
+    narrative = ({k: r[k] for k in ("background", "sound_and_style", "legacy", "pull_quote",
+                                    "pull_quote_source", "critical_reception", "provenance",
+                                    "narrative_quality_score")}
+                 if (r["pull_quote"] or r["background"]) else None)
     if narrative and narrative.get("critical_reception"):
         try:
             narrative["critical_reception"] = _json.loads(narrative["critical_reception"])
         except (ValueError, TypeError):
             narrative["critical_reception"] = []
     _narrative_memory_cache[canon] = (_monotonic(), narrative)
+    logger.info("narrative fetched %s (%.0fms)", canon, (_monotonic() - t0) * 1000)
     return {"status": "success", "narrative": narrative}
