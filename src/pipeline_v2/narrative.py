@@ -37,10 +37,6 @@ PROMPT_VERSION = "app20-narrative-1.0"
 DEFAULT_MODEL = "gemini-3.5-flash-lite"
 MAX_INPUT_CHARS = 24000  # ~6k tokens, truncate longest source first
 
-def _sql_key_list(keys):
-    """SQL string list with apostrophes escaped (canonical keys may contain ')."""
-    return ",".join("'" + str(k).replace("'", "''") + "'" for k in keys)
-
 GEMINI_API_URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
 
 SYSTEM_PROMPT = """You are SpinSleeve's liner-notes editor. From the SOURCE MATERIAL for one album,
@@ -70,11 +66,13 @@ provenance STRING, source_urls STRING, narrative_quality_score FLOAT64
 # ---------------------------------------------------------------- input assembly
 
 def load_raw_inputs(bq: bigquery.Client, keys: List[str]) -> Dict[str, Dict[str, Any]]:
-    """Latest raw row per source per album key (deduped by canonical_album_key)."""
+    """Latest raw row per source per album key (deduped by canonical_album_key).
+    Keys passed as an ARRAY parameter — never interpolated (apostrophe-safe)."""
     if not keys:
         return {}
-    key_list = _sql_key_list(keys)
     out: Dict[str, Dict[str, Any]] = {}
+    key_cfg = bigquery.QueryJobConfig(query_parameters=[
+        bigquery.ArrayQueryParameter("keys", "STRING", keys)])
 
     def latest(table: str, cols: str, where: str = "TRUE"):
         q = f"""
@@ -83,11 +81,11 @@ def load_raw_inputs(bq: bigquery.Client, keys: List[str]) -> Dict[str, Dict[str,
           SELECT canonical_album_key, {cols}, fetched_at,
                  ROW_NUMBER() OVER (PARTITION BY canonical_album_key ORDER BY fetched_at DESC) rn
           FROM `{PROJECT_ID}.{DATASET_V2}.{table}`
-          WHERE canonical_album_key IN ({key_list}) AND {where}
+          WHERE canonical_album_key IN UNNEST(@keys) AND {where}
         ) WHERE rn = 1
         """
         try:
-            df = bq.query(q).to_dataframe()
+            df = bq.query(q, job_config=key_cfg).to_dataframe()
             return df.where(df.notna(), None)
         except Exception as e:
             logger.warning("Raw read %s failed: %s", table, e)
@@ -368,14 +366,14 @@ def run(batch_size: int, dry_run: bool) -> int:
         cfg2 = bigquery.LoadJobConfig(write_disposition=bigquery.WriteDisposition.WRITE_APPEND)
         bq.load_table_from_json(rows, f"{PROJECT_ID}.{DATASET_V2}.album_narrative", job_config=cfg2).result()
         # Mark golden table for cheap filtering
-        key_list = _sql_key_list([r['canonical_album_key'] for r in rows])
         bq.query(f"""
         MERGE `{PROJECT_ID}.{DATASET_V2}.album_enriched_metadata` T
-        USING (SELECT DISTINCT canonical_album_key k FROM UNNEST([{key_list}]) AS canonical_album_key) S
+        USING (SELECT DISTINCT canonical_album_key k FROM UNNEST(@keys) AS canonical_album_key) S
         ON T.canonical_album_key = S.k
         WHEN MATCHED THEN UPDATE SET T.has_narrative = TRUE, T.updated_at = @now;
         """, job_config=bigquery.QueryJobConfig(query_parameters=[
-            bigquery.ScalarQueryParameter("now", "TIMESTAMP", now)
+            bigquery.ScalarQueryParameter("now", "TIMESTAMP", now),
+            bigquery.ArrayQueryParameter("keys", "STRING", [r['canonical_album_key'] for r in rows]),
         ])).result()
         logger.info("Wrote %d narrative rows and flagged has_narrative.", len(rows))
     logger.info("Done: %d written, %d skipped, %d failed.", len(rows), skipped, failed)

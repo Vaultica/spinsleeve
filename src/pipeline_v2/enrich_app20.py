@@ -339,18 +339,19 @@ def latest_mbids(bq_client: bigquery.Client, keys: List[str]) -> Dict[str, str]:
     """ID-first: MB release-group ids already stored by APP-16."""
     if not keys:
         return {}
-    key_list = ",".join("'" + str(k).replace("'", "''") + "'" for k in keys)
     q = f"""
     SELECT canonical_album_key, musicbrainz_release_id
     FROM (
       SELECT canonical_album_key, musicbrainz_release_id, fetched_at,
              ROW_NUMBER() OVER (PARTITION BY canonical_album_key ORDER BY fetched_at DESC) rn
       FROM `{PROJECT_ID}.{DATASET_V2}.enrichment_raw_musicbrainz`
-      WHERE canonical_album_key IN ({key_list}) AND musicbrainz_release_id IS NOT NULL
+      WHERE canonical_album_key IN UNNEST(@keys) AND musicbrainz_release_id IS NOT NULL
     ) WHERE rn = 1
     """
     try:
-        df = bq_client.query(q).to_dataframe()
+        cfg = bigquery.QueryJobConfig(query_parameters=[
+            bigquery.ArrayQueryParameter("keys", "STRING", keys)])
+        df = bq_client.query(q, job_config=cfg).to_dataframe()
         return dict(zip(df["canonical_album_key"], df["musicbrainz_release_id"]))
     except Exception as e:
         logger.warning("MBID lookup failed (%s); falling back to live MusicBrainz search.", e)
