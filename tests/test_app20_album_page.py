@@ -1,3 +1,5 @@
+"""APP-20 album page template regression tests."""
+
 import os
 import sys
 import unittest
@@ -52,6 +54,12 @@ class TestAlbumPageTemplate(unittest.TestCase):
     def test_album_page_divs_are_balanced(self):
         html = render(RICH, RICH_SIDES)
         self.assertEqual(html.count("<div"), html.count("</div>"))
+
+    def test_full_play_uses_spotify_sdk_device(self):
+        html = render(RICH, RICH_SIDES)
+        self.assertIn("new window.Spotify.Player", html)
+        self.assertIn("device_id: ttDeviceId", html)
+        self.assertIn("/api/turntable/token", html)
 
     def test_sparse_page_hides_empty_sections(self):
         sparse = {
