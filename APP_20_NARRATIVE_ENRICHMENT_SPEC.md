@@ -1,6 +1,6 @@
 # APP-20: Deep Gatefold — Album Narrative & Critical Reception Enrichment
 
-> Status: **Spec (not yet built)** | Depends on: `APP-16` (two-tier enrichment, `canonical_album_key`), `APP-18` (semantic classification), `APP-19` LLM secrets/runbook pattern
+> Status: **In progress (PR #17): Phases 1, 2 and 4 built; Tier B deferred; prod rollout pending sign-off** | Depends on: `APP-16` (two-tier enrichment, `canonical_album_key`), `APP-18` (semantic classification), `APP-19` LLM secrets/runbook pattern
 > Owner: Serge Bouschet
 
 ---
@@ -107,8 +107,7 @@ The goal is a gatefold that *visually organizes* the additional metadata instead
 another prose blob. The current layout renders one italic paragraph (`#modalDescription`), a
 flat score-chip row (`#modalScores`), tracklisting, and personnel — see the live structure in
 `src/report_v2/templates/explorer.html` (`<!-- Liner Notes & Reordered Sections (APP-01 Sequence) -->`)
-and the same block in `pals.html` / `recommend.html`. A static design mockup accompanies this
-spec: `spinsleeve_gatefold_narrative_mockup.html`.
+and the same block in `pals.html` / `recommend.html`.
 
 **Narrative block layout (replaces the single paragraph):**
 
@@ -411,7 +410,6 @@ Assume ~200 albums/day in enrichment backlog, ~10k album catalog:
 | `src/report_v2/templates/explorer.html`, `pals.html`, `recommend.html` | §3.1 narrative layout during transition; after cutover: gatefold modal markup + JS removed, `openGatefold()` becomes a fetch-swap + `pushState` navigation (§3.2) |
 | `src/report_v2/routes/album.py`, `src/report_v2/services/album.py`, `src/report_v2/templates/album.html` | **New** — full-page gatefold route + data assembly + page template (§3.2) |
 | `src/report_v2/templates/partials/gatefold/*.html` | **New** — shared gatefold section partials (hero, narrative, reception, tracklist, personnel, provenance) |
-| `spinsleeve_gatefold_narrative_mockup.html` | **New** — standalone static design mockup (Tailwind CDN, two sample albums: rich long-tail + sparse fallback) mirroring the live gatefold classes |
 | `spinsleeve_gatefold_page_mockup.html` | **New** — static full-page gatefold mockup (two-column layout, back button, listening-history chart) |
 | `tests/` | Unit tests (all HTTP mocked) per §11 |
 

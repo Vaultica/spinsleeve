@@ -547,7 +547,7 @@ All new features and architectural changes must strictly adhere to these verifie
 ---
 
 ### `APP-20`: Deep Gatefold — Album Narrative & Critical Reception Enrichment
-* **Status:** Spec only (not yet built). Full design lives in [`APP_20_NARRATIVE_ENRICHMENT_SPEC.md`](APP_20_NARRATIVE_ENRICHMENT_SPEC.md).
+* **Status:** In progress (PR #17): Phases 1, 2 and 4 built; Tier B long-tail retrieval deferred; production rollout pending sign-off. Full design lives in [`APP_20_NARRATIVE_ENRICHMENT_SPEC.md`](APP_20_NARRATIVE_ENRICHMENT_SPEC.md).
 * **Technical Objective:** Extend the `APP-16` two-tier enrichment architecture so the gatefold's "Album Narrative & Critical Reception" section gains depth and long-tail artist coverage: structured `background` / `sound_and_style` / `critical_reception` / `legacy` sections with per-publication quotes, scores, and source attribution.
 * **Source Strategy (ToS-compliant):**
   - **Tier A (free APIs):** Wikipedia *full-article* section extraction (upgrade from REST intro summary), Wikidata review scores + external IDs, Last.fm (`album.getInfo`), TheAudioDB editorial descriptions, CritiqueBrainz CC-licensed reviews keyed by existing MusicBrainz release-group IDs.
