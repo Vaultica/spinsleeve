@@ -55,7 +55,13 @@ def _load_template(name):
     path = os.path.join(templates_dir, name)
     if os.path.exists(path):
         with open(path, "r", encoding="utf-8") as f:
-            return f.read()
+            text = f.read()
+        # Raw template constants used by tests need includes expanded.
+        for partial in ("partials/turntable.html", "partials/turntable.js"):
+            include = "{% include '" + partial + "' %}"
+            if include in text:
+                text = text.replace(include, _load_template(partial))
+        return text
     return ""
 
 BETA_EXPLORER_HTML = _load_template("explorer.html")

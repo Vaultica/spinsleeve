@@ -55,14 +55,15 @@ class TestAlbumPageTemplate(unittest.TestCase):
         html = render(RICH, RICH_SIDES)
         self.assertEqual(html.count("<div"), html.count("</div>"))
 
-    def test_full_play_uses_crate_turntable(self):
+    def test_full_play_uses_shared_turntable(self):
         html = render(RICH, RICH_SIDES)
-        self.assertIn("play_album=", html)
-        self.assertNotIn("new window.Spotify.Player", html)
+        self.assertIn('id="turntableBar"', html)
+        self.assertIn("async function spinAlbum", html)
+        self.assertIn('spinAlbum("a1"', html)
         with open(os.path.join(TEMPLATES_DIR, "explorer.html"), encoding="utf-8") as f:
             explorer = f.read()
-        self.assertIn("pendingSpinAlbum", explorer)
-        self.assertIn("spinAlbum(albumId, '', '', '')", explorer)
+        self.assertIn("{% include 'partials/turntable.js' %}", explorer)
+        self.assertIn("{% include 'partials/turntable.html' %}", explorer)
 
     def test_sparse_page_hides_empty_sections(self):
         sparse = {

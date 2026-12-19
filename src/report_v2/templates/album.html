@@ -198,6 +198,8 @@
   </div>
 </div>
 
+    {% include 'partials/turntable.html' %}
+
 <script>
   const needle = document.getElementById('needleAudio');
   const needleBtn = document.getElementById('needleBtn');
@@ -241,10 +243,22 @@
       })
       .catch(() => {});
   }
-  function toggleFullPlay() {
+  {% include 'partials/turntable.js' %}
+
+  async function toggleFullPlay() {
+    const status = document.getElementById('fullPlayStatus');
     needle.pause();
-    const prefix = window.location.pathname.startsWith('/beta') ? '/beta' : '';
-    window.location.href = `${prefix}/?play_album=${encodeURIComponent("{{ a.album_id }}")}`;
+    const started = Date.now();
+    while ((!TT.ready || !TT.deviceId) && Date.now() - started < 10000) {
+      status.innerText = 'connecting to SpinSleeve…';
+      await new Promise(resolve => setTimeout(resolve, 250));
+    }
+    try {
+      const ok = await spinAlbum("{{ a.album_id }}", "{{ a.album_name }}", "{{ a.artist_name }}", "{{ a.image_url }}");
+      status.innerText = ok ? '▶ spinning · SpinSleeve Turntable' : 'Playback failed; check SpinSleeve player status';
+    } catch (e) {
+      status.innerText = 'Could not start SpinSleeve: ' + e.message;
+    }
   }
 
   // Sleeve ▶ entry: /album/<id>?play=1 starts the turntable automatically
