@@ -55,11 +55,14 @@ class TestAlbumPageTemplate(unittest.TestCase):
         html = render(RICH, RICH_SIDES)
         self.assertEqual(html.count("<div"), html.count("</div>"))
 
-    def test_full_play_uses_spotify_sdk_device(self):
+    def test_full_play_uses_crate_turntable(self):
         html = render(RICH, RICH_SIDES)
-        self.assertIn("new window.Spotify.Player", html)
-        self.assertIn("device_id: ttDeviceId", html)
-        self.assertIn("/api/turntable/token", html)
+        self.assertIn("play_album=", html)
+        self.assertNotIn("new window.Spotify.Player", html)
+        with open(os.path.join(TEMPLATES_DIR, "explorer.html"), encoding="utf-8") as f:
+            explorer = f.read()
+        self.assertIn("pendingSpinAlbum", explorer)
+        self.assertIn("spinAlbum(albumId, '', '', '')", explorer)
 
     def test_sparse_page_hides_empty_sections(self):
         sparse = {

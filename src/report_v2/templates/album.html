@@ -55,7 +55,7 @@
           </div>
         </div>
         <button id="fullPlayBtn" onclick="toggleFullPlay()" class="mt-3 mono text-[10px] uppercase tracking-wider px-3 py-1.5 rounded bg-gray-800 text-gray-300 border border-gray-700 hover:text-white hover:border-emerald-500/50 w-full">▶ Play Full Album</button>
-          <p id="fullPlayStatus" class="mono text-[9px] text-gray-600 mt-1.5 text-center">Spotify Premium · plays on this device</p>
+          <p id="fullPlayStatus" class="mono text-[9px] text-gray-600 mt-1.5 text-center">SpinSleeve Turntable · full album</p>
         <audio id="needleAudio" preload="none"></audio>
 
         {% if a.score_chips %}
@@ -232,7 +232,6 @@
 
   // 30s snippet per tracklisting row (same fallback chain as the crate modal)
   function playTrackSnippet(previewUrl, trackName, artistName) {
-    stopFullIfPlaying();
     if (previewUrl) { needle.src = previewUrl; needleTrack.innerText = trackName; needle.play(); return; }
     fetch(`/api/preview?artist=${encodeURIComponent(artistName)}&album=${encodeURIComponent(trackName)}`)
       .then(r => r.json())
@@ -242,91 +241,10 @@
       })
       .catch(() => {});
   }
-  function stopFullIfPlaying() {
-    if (ttPlaying && ttPlayer) ttPlayer.pause();
-  }
-
-  // ---- Full-length playback via Spotify Web Playback SDK ----
-  let ttPlayer = null, ttDeviceId = null, ttPlaying = false;
-  const ttPrefix = window.location.pathname.startsWith('/beta') ? '/beta' : '';
-
-  function stopNeedle() { if (needle && !needle.paused) needle.pause(); }
-
-  async function playAlbumOnDevice() {
-    const btn = document.getElementById('fullPlayBtn');
-    const status = document.getElementById('fullPlayStatus');
-    if (!ttDeviceId) { status.innerText = 'device not ready…'; return; }
-    stopNeedle();
-    const res = await fetch(`${ttPrefix}/api/turntable/play`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ album_id: "{{ a.album_id }}", device_id: ttDeviceId }),
-    });
-    if (res.ok) {
-      ttPlaying = true;
-      btn.innerText = '❚❚ Pause Album';
-      status.innerText = '▶ spinning · SpinSleeve Turntable';
-      needleTrack.innerText = '{{ a.album_name }}';
-    } else {
-      ttPlaying = false;
-      btn.innerText = '▶ Play Full Album';
-      status.innerText = 'Playback failed; check Spotify Premium, streaming scope, and device readiness';
-    }
-  }
-
-  async function toggleFullPlay() {
-    const btn = document.getElementById('fullPlayBtn');
-    const status = document.getElementById('fullPlayStatus');
-    if (ttPlaying && ttPlayer) {
-      await ttPlayer.pause();
-      return;
-    }
-    if (!ttPlayer) {
-      status.innerText = 'connecting to Spotify…';
-      try {
-        const tokenRes = await fetch(`${ttPrefix}/api/turntable/token`);
-        const token = await tokenRes.json();
-        if (!tokenRes.ok || !token.access_token) throw new Error(token.message || 'token unavailable');
-        if (!window.Spotify) {
-          await new Promise((resolve, reject) => {
-            window.onSpotifyWebPlaybackSDKReady = resolve;
-            const s = document.createElement('script');
-            s.src = 'https://sdk.scdn.co/spotify-player.js';
-            s.onerror = reject;
-            document.body.appendChild(s);
-          });
-        }
-        ttPlayer = new window.Spotify.Player({
-          name: 'SpinSleeve Turntable',
-          getOAuthToken: cb => fetch(`${ttPrefix}/api/turntable/token`)
-            .then(r => r.json()).then(d => cb(d.access_token)),
-          volume: 0.75,
-        });
-        ttPlayer.addListener('ready', ({ device_id }) => {
-          ttDeviceId = device_id;
-          playAlbumOnDevice();
-        });
-        ttPlayer.addListener('player_state_changed', st => {
-          if (!st) return;
-          ttPlaying = !st.paused;
-          btn.innerText = ttPlaying ? '❚❚ Pause Album' : '▶ Play Full Album';
-          status.innerText = ttPlaying ? '▶ spinning · SpinSleeve Turntable' : 'Paused · SpinSleeve Turntable';
-          const track = st.track_window.current_track;
-          if (track) needleTrack.innerText = track.name;
-          if (ttPlaying) stopNeedle();
-        });
-        ttPlayer.addListener('initialization_error', e => { status.innerText = 'SDK init failed: ' + e.message; });
-        ttPlayer.addListener('authentication_error', () => { status.innerText = 'Re-login required (new Spotify permissions)'; });
-        ttPlayer.addListener('account_error', () => { status.innerText = 'Spotify Premium required for full-length playback'; });
-        await ttPlayer.connect();
-        return;  // the ready listener starts the requested album
-      } catch (e) {
-        ttPlayer = null;
-        btn.innerText = '▶ Play Full Album';
-        status.innerText = 'Could not start player: ' + e.message;
-        return;
-      }
-    }
-    await playAlbumOnDevice();
+  function toggleFullPlay() {
+    needle.pause();
+    const prefix = window.location.pathname.startsWith('/beta') ? '/beta' : '';
+    window.location.href = `${prefix}/?play_album=${encodeURIComponent("{{ a.album_id }}")}`;
   }
 
   // Sleeve ▶ entry: /album/<id>?play=1 starts the turntable automatically

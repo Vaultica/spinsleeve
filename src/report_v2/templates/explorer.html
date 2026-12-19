@@ -2963,6 +2963,7 @@
             activeDeviceId: null, stateTimer: null
         };
         const TT_PREFIX = window.location.pathname.startsWith('/beta') ? '/beta' : '';
+        let pendingSpinAlbum = new URLSearchParams(window.location.search).get('play_album');
 
         window.onSpotifyWebPlaybackSDKReady = () => {
             fetch(`${TT_PREFIX}/api/turntable/token`).then(r => (r.ok ? r.json() : null)).then(data => {
@@ -2977,6 +2978,16 @@
                 TT.player = player;
                 player.addListener('ready', ({ device_id }) => {
                     TT.deviceId = device_id; TT.ready = true;
+                    if (pendingSpinAlbum) {
+                        const albumId = pendingSpinAlbum;
+                        pendingSpinAlbum = null;
+                        spinAlbum(albumId, '', '', '').then(ok => {
+                            const url = new URL(window.location.href);
+                            url.searchParams.delete('play_album');
+                            history.replaceState({}, '', url.pathname + url.search + url.hash);
+                            if (!ok) showToastHint();
+                        });
+                    }
                 });
                 player.addListener('initialization_error', ({ message }) => console.warn('TT init:', message));
                 player.addListener('authentication_error', ({ message }) => console.warn('TT auth:', message));
