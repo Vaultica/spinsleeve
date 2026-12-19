@@ -47,6 +47,11 @@ class TestAlbumPageTemplate(unittest.TestCase):
         self.assertIn("SIDE A", html)
         self.assertIn("Personnel", html)
         self.assertIn("/album/a1", html)
+        self.assertIn("Software · 2012", html)
+
+    def test_album_page_divs_are_balanced(self):
+        html = render(RICH, RICH_SIDES)
+        self.assertEqual(html.count("<div"), html.count("</div>"))
 
     def test_sparse_page_hides_empty_sections(self):
         sparse = {
