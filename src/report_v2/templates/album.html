@@ -1,0 +1,286 @@
+<!DOCTYPE html>
+<html lang="en">
+<!--
+  APP-20 Full-Page Gatefold /album/<album_id> (spec §3.2).
+  Two-column: sticky sleeve rail + liner notes. Every section renders only
+  when its data exists — never an empty header (user-approved on PR #42).
+-->
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ a.album_name }} — {{ a.artist_name }} · SpinSleeve</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<style>
+  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+</style>
+</head>
+<body class="bg-gray-950 text-gray-300">
+
+<!-- Top bar: back to crate -->
+<div class="sticky top-0 z-30 bg-gray-950/95 backdrop-blur border-b border-gray-800">
+  <div class="max-w-6xl mx-auto px-6 h-14 flex items-center justify-between">
+    <a href="/" class="flex items-center gap-2 text-sm text-gray-400 hover:text-white transition">
+      <span class="w-7 h-7 rounded-full bg-gray-900 border border-gray-700 flex items-center justify-center">←</span>
+      <span>Back to Crate</span>
+    </a>
+    <span class="mono text-[10px] uppercase tracking-widest text-gray-600 hidden sm:block">SpinSleeve · Archival Liner Notes</span>
+  </div>
+</div>
+
+<div class="max-w-6xl mx-auto px-6 py-8">
+  <div class="grid grid-cols-1 lg:grid-cols-[440px_1fr] gap-10 items-start">
+
+    <!-- Left: sticky sleeve rail -->
+    <div class="lg:sticky lg:top-20 space-y-4">
+      <div class="bg-gray-900 border border-gray-800 rounded-xl p-5">
+        {% if a.image_url %}
+        <div class="relative">
+          <img src="{{ a.image_url }}" alt="{{ a.album_name }}" class="w-full rounded-lg shadow-2xl border border-gray-800">
+          <button id="fullPlayBtn" onclick="toggleFullPlay()" title="Play full album on SpinSleeve" aria-label="Play full album on SpinSleeve" class="absolute bottom-3 right-3 w-11 h-11 rounded-full bg-[#1DB954] hover:bg-[#1ed760] text-black flex items-center justify-center text-lg shadow-lg transition">▶</button>
+        </div>
+        {% else %}
+        <button id="fullPlayBtn" onclick="toggleFullPlay()" class="w-full py-2.5 rounded-xl bg-[#1DB954] hover:bg-[#1ed760] text-black font-extrabold text-xs flex items-center justify-center gap-2 transition shadow">▶ Play Full Album</button>
+        {% endif %}
+        <h1 class="text-2xl font-black text-white leading-tight mt-4">{{ a.album_name }}</h1>
+        <p class="text-sm font-semibold text-emerald-400 mt-0.5">{{ a.artist_name }}</p>
+        <p class="mono text-[10px] text-gray-500 mt-1">{{ a.label or '' }}{% if a.label and a.release_year %} · {% endif %}{{ a.release_year or '' }}</p>
+
+        <!-- 30s audio preview — same compact bar as the gatefold modal -->
+        <div class="mt-4 p-3 rounded-2xl bg-black/40 border border-gray-800 flex flex-col gap-2">
+          <div class="flex items-center gap-3">
+            <button id="needleBtn" onclick="toggleNeedle()" class="w-10 h-10 rounded-full bg-emerald-500 hover:bg-emerald-400 text-black flex items-center justify-center text-sm shrink-0">▶</button>
+            <div class="flex-1 min-w-0">
+              <p id="needleTrack" class="text-xs font-bold text-white truncate">30-Second Audio Preview</p>
+              <p class="text-[10px] text-gray-400">iTunes Audio Snippet</p>
+            </div>
+            <span id="needleTime" class="text-[10px] font-mono text-gray-400">0:00 / 0:30</span>
+          </div>
+          <div class="relative w-full bg-gray-800/80 h-2 rounded-full overflow-hidden cursor-pointer">
+            <div id="needleProgress" class="h-full bg-[#1DB954] rounded-full w-0 transition-[width] duration-100 pointer-events-none"></div>
+          </div>
+        </div>
+        <p id="fullPlayStatus" class="mono text-[9px] text-gray-600 mt-3 text-center">SpinSleeve Turntable · full album</p>
+        <audio id="needleAudio" preload="none"></audio>
+
+        {% if a.score_chips %}
+        <div class="flex flex-wrap gap-2 mt-4">
+          {% for chip in a.score_chips %}
+          <a href="{{ chip.url }}" target="_blank" rel="noopener"
+             class="mono text-[10px] px-2 py-0.5 rounded bg-gray-800 text-gray-300 border border-gray-700 hover:text-emerald-400 hover:border-emerald-500/40 transition">{{ chip.label }} {{ chip.score }} ↗</a>
+          {% endfor %}
+        </div>
+        {% endif %}
+
+        <div class="flex flex-col gap-2 mt-4">
+          <a href="https://open.spotify.com/album/{{ a.album_id }}" target="_blank" rel="noopener" class="w-full py-2.5 rounded-xl bg-[#1DB954] hover:bg-[#1ed760] text-black font-extrabold text-xs flex items-center justify-center gap-2 transition shadow">
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="currentColor"><path d="M12 0C5.373 0 0 5.373 0 12s5.373 12 12 12 12-5.373 12-12S18.627 0 12 0zm5.498 17.306c-.218.358-.684.472-1.042.254-2.855-1.745-6.449-2.14-10.684-1.173-.41.093-.816-.164-.91-.573-.093-.41.164-.817.573-.91 4.636-1.06 8.607-.611 11.81 1.35.358.218.472.684.253 1.052zm1.467-3.26c-.275.448-.865.59-1.313.315-3.268-2.008-8.25-2.59-12.115-1.416-.503.153-1.034-.136-1.187-.64-.153-.504.136-1.035.64-1.188 4.414-1.34 9.907-.69 13.66 1.616.448.275.59.865.315 1.313zm.126-3.41c-3.918-2.327-10.37-2.542-14.103-1.408-.6.183-1.238-.157-1.421-.758-.182-.601.157-1.239.758-1.421 4.29-1.303 11.41-1.053 15.908 1.616.539.32.716 1.02.396 1.56-.32.539-1.02.716-1.56.396z"/></svg>
+            <span>Play on Spotify</span>
+          </a>
+          <a href="https://music.apple.com/us/search?term={{ a.artist_name }}%20{{ a.album_name }}" target="_blank" rel="noopener" class="w-full py-2.5 rounded-xl bg-[#fc3c44]/15 hover:bg-[#fc3c44]/25 text-[#fc3c44] border border-[#fc3c44]/30 font-bold text-xs flex items-center justify-center gap-2 transition shadow">
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="currentColor"><path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z"/></svg>
+            <span>Open in Apple Music</span>
+          </a>
+        </div>
+      </div>
+    </div>
+
+    <!-- Right: liner notes column -->
+    <div class="space-y-6 text-xs leading-relaxed">
+
+      <!-- APP-20 narrative (golden row) or APP-16 fallback description -->
+      <section id="section-narrative">
+        <h4 class="text-[10px] font-mono uppercase tracking-wider text-gray-400 font-bold mb-2">Album Narrative &amp; Critical Reception</h4>
+
+        {% if a.narrative and a.narrative.pull_quote %}
+        <blockquote class="border-l-2 border-emerald-500/60 pl-3 my-3">
+          <p class="italic text-base text-gray-200 leading-snug">“{{ a.narrative.pull_quote }}”</p>
+          {% if a.narrative.pull_quote_source %}<cite class="not-italic mono text-[10px] text-gray-500 mt-1 block">— {{ a.narrative.pull_quote_source }}</cite>{% endif %}
+        </blockquote>
+        {% endif %}
+
+        {% if a.narrative and a.narrative.background %}
+        <h5 class="mono text-[10px] uppercase tracking-wider text-emerald-400/80 font-bold mb-1 mt-4">The Story</h5>
+        <p class="text-xs text-gray-300">{{ a.narrative.background }}</p>
+        {% elif a.album_description %}
+        <p class="italic text-sm text-gray-400 mt-3">{{ a.album_description }}</p>
+        {% endif %}
+
+        {% if a.narrative and a.narrative.sound_and_style %}
+        <h5 class="mono text-[10px] uppercase tracking-wider text-emerald-400/80 font-bold mb-1 mt-4">The Sound</h5>
+        <p class="text-xs text-gray-300">{{ a.narrative.sound_and_style }}</p>
+        {% endif %}
+
+        {% if a.macro_genre and a.macro_genre not in ('Other / Unclassified', 'Unknown') or a.derived_moods or a.descriptive_tags %}
+        <div class="flex flex-wrap items-center gap-1.5 mt-3">
+          {% if a.macro_genre and a.macro_genre not in ('Other / Unclassified', 'Unknown') %}
+          <span class="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 inline-flex items-center gap-1"><span class="opacity-75">🏷️</span> {{ a.macro_genre }}</span>
+          {% endif %}
+          {% for mood in a.derived_moods %}
+          <span class="px-2 py-0.5 rounded text-[10px] font-mono font-medium bg-purple-500/15 text-purple-300 border border-purple-500/30 inline-flex items-center gap-1"><span class="opacity-75">🌙</span> {{ mood }}</span>
+          {% endfor %}
+          {% for tag in a.descriptive_tags %}
+          <span class="mono text-[9px] uppercase px-2 py-0.5 rounded-full bg-gray-800 text-gray-400 border border-gray-700">{{ tag }}</span>
+          {% endfor %}
+        </div>
+        {% endif %}
+      </section>
+
+      <!-- Critical reception panel -->
+      {% if a.reception %}
+      <section id="section-reception" class="bg-gray-800/40 rounded-lg border border-gray-800 p-4">
+        <h4 class="text-[10px] font-mono uppercase tracking-wider text-gray-400 font-bold mb-2">Critical Reception</h4>
+        <ul class="space-y-1.5">
+          {% for r in a.reception %}
+          <li class="flex items-start gap-2 text-[11px] text-gray-400">
+            <span class="text-emerald-400 mt-0.5">▸</span>
+            <span class="flex-1">“{{ r.quote }}”{% if r.score %} <span class="mono text-gray-500">({{ r.score }})</span>{% endif %}
+              {% if r.url %}<a href="{{ r.url }}" target="_blank" rel="noopener" class="mono text-[10px] text-gray-600 hover:text-emerald-400">— {{ r.publication }} ↗</a>{% endif %}
+            </span>
+          </li>
+          {% endfor %}
+        </ul>
+        {% if a.narrative and a.narrative.legacy %}
+        <p class="italic text-[11px] text-gray-500 mt-3">{{ a.narrative.legacy }}</p>
+        {% endif %}
+      </section>
+      {% elif a.narrative and a.narrative.legacy %}
+      <p class="italic text-[11px] text-gray-500">{{ a.narrative.legacy }}</p>
+      {% endif %}
+
+      <!-- Tracklisting (APP-01) -->
+      {% if sides and (sides['Side A'] or sides['Side B']) %}
+      <section id="section-tracklist" class="pt-2">
+        <h4 class="text-[10px] font-mono uppercase tracking-wider text-gray-400 font-bold mb-2 flex items-center justify-between">
+          <span>12" Gatefold Tracklisting &amp; Side Splits</span>
+        </h4>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          {% for side_name, side_tracks in sides.items() %}
+          {% if side_tracks %}
+          <div class="bg-gray-900/60 border border-gray-800 rounded-lg p-3">
+            <p class="mono text-[10px] text-emerald-400 font-bold mb-1">{{ side_name | upper }}</p>
+            <ol class="space-y-1 text-[11px] text-gray-400">
+              {% for t in side_tracks %}
+              <li onclick="playTrackSnippet('{{ t.preview_url or '' }}', '{{ t.name | replace("'", "\\'") }}', '{{ a.artist_name | replace("'", "\\'") }}')"
+                  class="group flex items-center justify-between gap-2 p-1 rounded hover:bg-emerald-500/10 cursor-pointer transition list-none">
+                <span class="flex items-center gap-2 min-w-0">
+                  <span class="mono text-[10px] text-gray-500 w-4 text-right">{{ t.track_number }}</span>
+                  <span class="truncate group-hover:text-emerald-400">{{ t.name }}</span>
+                </span>
+                <span class="flex items-center gap-2 shrink-0">
+                  <span class="mono text-[10px] text-gray-500">{{ t.duration_str or '' }}</span>
+                  <span class="text-[10px] text-emerald-400 opacity-0 group-hover:opacity-100 transition">▶</span>
+                </span>
+              </li>
+              {% endfor %}
+            </ol>
+          </div>
+          {% endif %}
+          {% endfor %}
+        </div>
+      </section>
+      {% endif %}
+
+
+      <!-- Personnel (APP-16) -->
+      {% if a.personnel %}
+      <section id="section-personnel">
+        <h4 class="text-[10px] font-mono uppercase tracking-wider text-gray-400 font-bold mb-2">Production &amp; Personnel Credits</h4>
+        <p class="text-[11px] text-gray-400">{{ a.personnel | replace(' • ', '<br>') | safe }}</p>
+      </section>
+      {% endif %}
+
+      <!-- Provenance footer -->
+      <section id="section-provenance" class="pt-2 border-t border-gray-800/60">
+        {% set sources = [] %}
+        {% if a.narrative %}{% if a.narrative.background %}{% if 'Wikipedia' not in sources %}{% set _ = sources.append('Wikipedia') %}{% endif %}{% endif %}{% endif %}
+        {% if a.reception %}{% set _ = sources.append('CritiqueBrainz / web reviews') %}{% endif %}
+        {% if a.wikipedia_url %}
+        <p class="mono text-[9px] text-gray-600 mt-2">
+          Compiled from
+          {% if a.wikipedia_url %}<a href="{{ a.wikipedia_url }}" target="_blank" rel="noopener" class="underline decoration-dotted hover:text-emerald-400">Wikipedia</a> · {% endif %}
+          {% if a.discogs_url %}<a href="{{ a.discogs_url }}" target="_blank" rel="noopener" class="underline decoration-dotted hover:text-emerald-400">Discogs</a>{% endif %}
+        </p>
+        {% endif %}
+      </section>
+    </div>
+  </div>
+</div>
+
+    {% include 'partials/turntable.html' %}
+
+<script>
+  const needle = document.getElementById('needleAudio');
+  const needleBtn = document.getElementById('needleBtn');
+  const needleProgress = document.getElementById('needleProgress');
+  const needleTrack = document.getElementById('needleTrack');
+  const needleTime = document.getElementById('needleTime');
+  const fmt = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+
+  async function toggleNeedle() {
+    if (!needle.src) {
+      needleBtn.innerText = '…';
+      try {
+        const res = await fetch(`/api/preview?artist=${encodeURIComponent("{{ a.artist_name }}")}&album=${encodeURIComponent("{{ a.album_name }}")}`);
+        const data = await res.json();
+        if (!data.preview_url) { needleBtn.innerText = '✕'; return; }
+        needle.src = data.preview_url;
+        needleTrack.innerText = data.track_name || 'Preview Snippet';
+      } catch (e) { needleBtn.innerText = '✕'; return; }
+    }
+    if (needle.paused) { needle.play(); } else { needle.pause(); }
+  }
+
+  needle.onplay = () => { needleBtn.innerText = '❚❚'; };
+  needle.onpause = () => { needleBtn.innerText = '▶'; };
+  needle.ontimeupdate = () => {
+    if (needle.duration) {
+      needleProgress.style.width = (needle.currentTime / needle.duration * 100) + '%';
+      needleTime.innerText = `${fmt(needle.currentTime)} / ${fmt(needle.duration)}`;
+    }
+  };
+  needle.onended = () => { needle.currentTime = 0; needleProgress.style.width = '0%'; needleTime.innerText = '0:00 / 0:30'; };
+
+  // 30s snippet per tracklisting row (same fallback chain as the crate modal)
+  function playTrackSnippet(previewUrl, trackName, artistName) {
+    if (previewUrl) { needle.src = previewUrl; needleTrack.innerText = trackName; needle.play(); return; }
+    fetch(`/api/preview?artist=${encodeURIComponent(artistName)}&album=${encodeURIComponent(trackName)}`)
+      .then(r => r.json())
+      .then(data => {
+        if (data.status === 'success' && data.preview_url) { needle.src = data.preview_url; needleTrack.innerText = trackName; needle.play(); }
+        else if (data.apple_music_url) { window.open(data.apple_music_url, '_blank'); }
+      })
+      .catch(() => {});
+  }
+  {% include 'partials/turntable.js' %}
+
+  async function toggleFullPlay() {
+    const status = document.getElementById('fullPlayStatus');
+    needle.pause();
+    const started = Date.now();
+    while ((!TT.ready || !TT.deviceId) && Date.now() - started < 10000) {
+      status.innerText = 'connecting to SpinSleeve…';
+      await new Promise(resolve => setTimeout(resolve, 250));
+    }
+    try {
+      const ok = await spinAlbum("{{ a.album_id }}", "{{ a.album_name }}", "{{ a.artist_name }}", "{{ a.image_url }}");
+      status.innerText = ok ? '▶ spinning · SpinSleeve Turntable' : 'Playback failed; check SpinSleeve player status';
+    } catch (e) {
+      status.innerText = 'Could not start SpinSleeve: ' + e.message;
+    }
+  }
+
+  // Sleeve ▶ entry: /album/<id>?play=1 starts the turntable automatically
+  if (new URLSearchParams(location.search).get('play') === '1') {
+    toggleFullPlay();
+  }
+
+</script>
+
+<div class="max-w-6xl mx-auto px-6 pb-10">
+  <p class="mono text-[10px] text-gray-600">
+    Full-page gatefold (APP-20): <span class="text-gray-400">/album/{{ a.album_id }}</span> · canonical key <span class="text-gray-400">{{ a.canonical_album_key }}</span>
+  </p>
+</div>
+
+</body>
+</html>

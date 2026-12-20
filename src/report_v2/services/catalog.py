@@ -109,8 +109,14 @@ def fetch_user_album_data(user_id, force_refresh=False):
         ds_cached = get_catalog_from_datastore(user_id)
         if ds_cached:
             cached_albums = ds_cached.get("albums", [])
-            # Schema upgrade & empty cache guard: ensure cached albums are present and have added_at populated
-            if not cached_albums or ("added_at" not in cached_albums[0] or cached_albums[0].get("added_at") is None):
+            # Upgrade legacy cache entries that predate APP-16 semantic fields.
+            required_fields = ("added_at", "macro_genre", "derived_moods", "descriptive_tags")
+            legacy_schema = any(
+                field not in album or (field == "added_at" and album.get(field) is None)
+                for album in cached_albums
+                for field in required_fields
+            )
+            if not cached_albums or legacy_schema:
                 logger.info("[%s] Datastore UserCatalogCache has 0 albums or legacy schema. Refreshing from BigQuery...", user_id)
                 ds_cached = None
 

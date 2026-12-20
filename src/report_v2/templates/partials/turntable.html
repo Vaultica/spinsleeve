@@ -1,0 +1,39 @@
+    <style>
+      @keyframes ttspin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+    </style>
+
+    <!-- Turntable Player Bar (APP-08 Phase 1) -->
+    <div id="turntableBar" class="fixed bottom-6 left-6 z-40 bg-[#161a22]/95 border border-emerald-500/30 rounded-2xl p-4 shadow-2xl backdrop-blur-md flex flex-col gap-3 max-w-md transition-all duration-300 -translate-y-40 opacity-0 pointer-events-none">
+        <div id="ttTracklistPanel" class="hidden max-h-72 overflow-y-auto bg-black/30 border border-gray-800/80 rounded-xl p-2">
+            <p class="text-xs text-gray-500 italic text-center py-3">Loading tracklist…</p>
+        </div>
+        <div class="flex items-center gap-4">
+        <div class="relative w-[4.5rem] h-[4.5rem] shrink-0">
+            <img id="ttLabelArt" src="" class="w-[4.5rem] h-[4.5rem] rounded-full object-cover border border-gray-700" alt="">
+            <div id="ttSpindle" class="absolute inset-0 m-auto w-2.5 h-2.5 rounded-full bg-black/80 border border-gray-600"></div>
+        </div>
+        <div class="flex-1 min-w-0">
+            <p id="ttTrack" class="text-sm font-bold text-white truncate">SpinSleeve Turntable</p>
+            <p id="ttArtist" class="text-xs text-gray-400 truncate">--</p>
+            <div class="flex items-center gap-2 mt-1.5">
+                <span id="ttElapsed" class="text-[10px] font-mono text-gray-500">0:00</span>
+                <div id="ttSeekTrack" onclick="ttSeek(event)" class="flex-1 h-2 rounded-full bg-gray-700/80 cursor-pointer relative overflow-hidden">
+                    <div id="ttProgress" class="absolute inset-y-0 left-0 bg-emerald-400 rounded-full" style="width:0%"></div>
+                </div>
+                <span id="ttDuration" class="text-[10px] font-mono text-gray-500">0:00</span>
+            </div>
+        </div>
+        <div class="flex items-center gap-1 shrink-0">
+            <button onclick="ttPrevious()" class="text-gray-400 hover:text-white p-1 text-base">⏮</button>
+            <button id="ttPlayBtn" onclick="ttTogglePlay()" class="w-11 h-11 rounded-full bg-[#1DB954] hover:bg-[#1ed760] text-black flex items-center justify-center text-sm shadow"><span id="ttPlayIcon">▶</span></button>
+            <button onclick="ttNext()" class="text-gray-400 hover:text-white p-1 text-base">⏭</button>
+            <div class="relative">
+                <button onclick="ttDevicesMenu()" title="Play on another device" class="text-gray-400 hover:text-white p-1 text-base">🔊</button>
+                <div id="ttDeviceMenu" class="absolute bottom-9 right-0 w-56 bg-[#161a22] border border-gray-700 rounded-xl shadow-2xl py-1 hidden z-50 max-h-64 overflow-y-auto"></div>
+            </div>
+            <button onclick="ttToggleTracklist()" title="Show tracklist" class="text-gray-400 hover:text-white p-1 text-base">≣</button>
+            <button onclick="ttHideBar()" class="text-gray-500 hover:text-white p-1 text-sm font-bold ml-1">&times;</button>
+        </div>
+        </div>
+    </div>
+
