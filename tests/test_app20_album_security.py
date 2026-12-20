@@ -6,6 +6,7 @@ import unittest
 from unittest.mock import MagicMock, patch
 
 from flask import Flask
+from google.api_core.exceptions import NotFound
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "src")))
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "src", "report_v2")))
@@ -76,6 +77,9 @@ class TestAlbumSecurity(unittest.TestCase):
                 query = bq.query.call_args.args[0]
                 config = bq.query.call_args.kwargs["job_config"]
                 self.assertIn("a.user_id = @user_id", query)
+                if fetch is album_service.fetch_album_page:
+                    self.assertIn("MAX(NULLIF(a.label, ''))", query)
+                    self.assertNotIn("e.label", query)
                 self.assertEqual(config.maximum_bytes_billed, album_service.MAX_ALBUM_QUERY_BYTES)
                 params = {param.name: param.value for param in config.query_parameters}
                 self.assertEqual(params, {"album_id": "album-1", "user_id": "user-1"})
@@ -97,6 +101,32 @@ class TestAlbumSecurity(unittest.TestCase):
             album_service.fetch_album_page("album-1", user_id="user-b")
         self.assertIn(("user-a", "album-1"), album_service._page_memory_cache)
         self.assertIn(("user-b", "album-1"), album_service._page_memory_cache)
+
+    def test_page_label_falls_back_to_features_table(self):
+        row = _album_row()
+        row["label"] = None
+        with patch("services.album.bigquery.Client") as client_cls, patch(
+            "services.album._fetch_narrative_row", return_value=None
+        ):
+            bq = client_cls.return_value
+            bq.query.side_effect = [
+                _job([row]), _job([{"album_label": "Domino Recording Co"}]),
+            ]
+            page = album_service.fetch_album_page("album-1", user_id="user-1")
+        self.assertEqual(page["label"], "Domino Recording Co")
+        self.assertEqual(bq.query.call_count, 2)
+
+    def test_page_label_fallback_tolerates_missing_features_table(self):
+        row = _album_row()
+        row["label"] = None
+        with patch("services.album.bigquery.Client") as client_cls, patch(
+            "services.album._fetch_narrative_row", return_value=None
+        ):
+            bq = client_cls.return_value
+            bq.query.side_effect = [_job([row]), NotFound("missing")]
+            page = album_service.fetch_album_page("album-1", user_id="user-1")
+        self.assertEqual(page["status"], "success")
+        self.assertIsNone(page["label"])
 
     def test_page_cache_hits_without_bigquery_when_recipe_is_unchanged(self):
         payload = {"canonical_album_key": "key-a"}

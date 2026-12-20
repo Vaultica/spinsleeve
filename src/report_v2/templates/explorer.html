@@ -1258,6 +1258,16 @@
             return h;
         }
 
+        function gfSemanticTagsHTML(a) {
+            const chips = [];
+            if (a.macro_genre && a.macro_genre !== 'Other / Unclassified' && a.macro_genre !== 'Unknown') {
+                chips.push(`<span class="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 inline-flex items-center gap-1"><span class="opacity-75">🏷️</span> ${esc(a.macro_genre)}</span>`);
+            }
+            if (Array.isArray(a.derived_moods)) a.derived_moods.forEach(mood => chips.push(`<span class="px-2 py-0.5 rounded text-[10px] font-mono font-medium bg-purple-500/15 text-purple-300 border border-purple-500/30 inline-flex items-center gap-1"><span class="opacity-75">🌙</span> ${esc(mood)}</span>`));
+            if (Array.isArray(a.descriptive_tags)) a.descriptive_tags.forEach(tag => chips.push(`<span class="px-2 py-0.5 rounded text-[10px] font-mono font-medium bg-amber-500/15 text-amber-300 border border-amber-500/30 inline-flex items-center gap-1"><span class="opacity-75">✨</span> ${esc(tag)}</span>`));
+            return chips.length ? `<div class="flex flex-wrap items-center gap-1.5 mt-3">${chips.join('')}</div>` : '';
+        }
+
         function gfScoreChips(a) {
             const term = encodeURIComponent(`${a.album_artist_name} ${a.album_name}`);
             const chipDefs = [
@@ -1355,6 +1365,7 @@
                     <h1 class="text-2xl font-black text-white leading-tight mt-4">${esc(a.album_name)}</h1>
                     <p class="text-sm font-semibold text-emerald-400 mt-0.5">${esc(a.album_artist_name)}</p>
                     <p class="mono text-[10px] text-gray-500 mt-1" style="font-family:ui-monospace,Menlo,monospace;">${esc([a.album_label || a.label, a.release_year].filter(Boolean).join(' · '))}</p>
+                    ${gfSemanticTagsHTML(a)}
                     <div class="mt-4 p-3 rounded-2xl bg-black/40 border border-gray-800 flex flex-col gap-2">
                       <div class="flex items-center gap-3">
                         <button onclick="gfTogglePreview(this, currentGatefoldAlbum)" class="w-10 h-10 rounded-full bg-emerald-500 hover:bg-emerald-400 text-black flex items-center justify-center text-sm shrink-0">▶</button>

@@ -68,6 +68,14 @@ class TestAlbumPageTemplate(unittest.TestCase):
         self.assertIn("{% include 'partials/turntable.js' %}", explorer)
         self.assertIn("{% include 'partials/turntable.html' %}", explorer)
 
+    def test_overlay_renders_semantic_tags_from_crate_data(self):
+        with open(os.path.join(TEMPLATES_DIR, "explorer.html"), encoding="utf-8") as f:
+            explorer = f.read()
+        self.assertIn("function gfSemanticTagsHTML", explorer)
+        self.assertIn("${gfSemanticTagsHTML(a)}", explorer)
+        for field in ("macro_genre", "derived_moods", "descriptive_tags"):
+            self.assertIn(field, explorer)
+
     def test_sparse_page_hides_empty_sections(self):
         sparse = {
             "status": "success", "album_id": "a2", "canonical_album_key": "p::q",

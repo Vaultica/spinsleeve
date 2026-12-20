@@ -117,7 +117,7 @@ class TestDatastoreCatalogCache(unittest.TestCase):
     @patch("services.catalog.get_bigquery_client")
     def test_fetch_user_album_data_tier2_cache_hit(self, mock_get_bq_client, mock_get_ds_catalog):
         mock_get_ds_catalog.return_value = {
-            "albums": [{"album_name": "OK Computer", "album_plays_display": "🔥 10 Plays", "added_at": "2024-05-12T15:30:00Z"}],
+            "albums": [{"album_name": "OK Computer", "album_plays_display": "🔥 10 Plays", "added_at": "2024-05-12T15:30:00Z", "macro_genre": "Alternative", "derived_moods": [], "descriptive_tags": []}],
             "top_genres": ["alternative"],
             "kpis": {"total_albums": 1}
         }
@@ -130,6 +130,35 @@ class TestDatastoreCatalogCache(unittest.TestCase):
         # BigQuery client was NEVER instantiated!
         mock_get_bq_client.assert_not_called()
         self.assertEqual(res["albums"][0]["album_name"], "OK Computer")
+
+    @patch("services.catalog.save_catalog_to_datastore")
+    @patch("services.catalog.get_catalog_from_datastore")
+    @patch("services.catalog.get_bigquery_client")
+    def test_fetch_user_album_data_refreshes_legacy_semantic_cache(self, mock_get_bq_client, mock_get_ds_catalog, mock_save):
+        import pandas as pd
+        mock_get_ds_catalog.return_value = {
+            "albums": [{"album_name": "Old", "added_at": "2024-01-01T00:00:00Z"}]
+        }
+        mock_bq = MagicMock()
+        mock_get_bq_client.return_value = mock_bq
+        mock_bq.query.return_value.to_dataframe.return_value = pd.DataFrame([{
+            "album_id": "aid_legacy", "album_name": "Legacy", "album_artist_name": "Artist",
+            "album_image_url": None, "release_year": "2000", "added_at": "2024-01-01T00:00:00Z",
+            "album_genres": "rock", "album_track_plays": 0, "album_plays": 0.0,
+            "album_track_plays_30d": 0, "album_plays_30d": 0.0, "album_tracks_total": 10,
+            "album_label": "Label", "album_description": None, "personnel": None,
+            "pitchfork_score": None, "discogs_rating": None, "enriched_styles": None,
+            "macro_genre": "Rock", "derived_moods": ["Chill"],
+            "descriptive_tags": ["Indie"], "enrichment_quality_score": 0.5,
+        }])
+
+        res = fetch_user_album_data("legacy_user")
+
+        mock_get_bq_client.assert_called_once()
+        mock_save.assert_called_once()
+        self.assertEqual(res["albums"][0]["macro_genre"], "Rock")
+        self.assertEqual(res["albums"][0]["derived_moods"], ["Chill"])
+        self.assertEqual(res["albums"][0]["descriptive_tags"], ["Indie"])
 
     @patch("services.catalog.get_catalog_from_datastore")
     @patch("services.catalog.get_bigquery_client")

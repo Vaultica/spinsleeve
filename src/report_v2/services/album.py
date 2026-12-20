@@ -8,6 +8,7 @@ import json
 import logging
 from datetime import datetime, timezone
 from google.cloud import bigquery
+from google.api_core.exceptions import NotFound
 
 from app_config import PROJECT_ID, DATASET_V2, PROMPT_VERSION, logger
 
@@ -64,6 +65,25 @@ def _fetch_narrative_row(bq, canon):
     return dict(rows[0]) if rows else None
 
 
+def _fetch_album_label(bq, album_id, user_id):
+    """Use the crate's deduplicated label only when the saved row has none."""
+    try:
+        rows = list(bq.query(f"""
+            SELECT album_label FROM `{PROJECT_ID}.{DATASET_V2}.user_albums_features_table`
+            WHERE user_id = @user_id AND album_id = @album_id
+              AND album_label IS NOT NULL AND album_label != ''
+            LIMIT 1
+        """, job_config=bigquery.QueryJobConfig(
+            maximum_bytes_billed=MAX_ALBUM_QUERY_BYTES,
+            query_parameters=[
+                bigquery.ScalarQueryParameter("album_id", "STRING", album_id),
+                bigquery.ScalarQueryParameter("user_id", "STRING", user_id),
+            ])).result())
+    except NotFound:
+        return None
+    return rows[0]["album_label"] if rows else None
+
+
 def fetch_album_page(album_id: str, user_id: str = None) -> dict:
     """Assembles everything the album page renders. Sections are independently
     nullable — templates hide empty ones (spec §3.2 'no empty sections')."""
@@ -88,7 +108,7 @@ def fetch_album_page(album_id: str, user_id: str = None) -> dict:
       ANY_VALUE(a.artist_name) AS artist_name,
       ANY_VALUE(a.image_url) AS image_url,
       ANY_VALUE(a.release_year) AS release_year,
-      ANY_VALUE(COALESCE(NULLIF(a.label, ''), e.label)) AS label,
+      MAX(NULLIF(a.label, '')) AS label,
       ANY_VALUE(COALESCE(NULLIF(a.canonical_album_key, ''),
         CONCAT(LOWER(TRIM(a.artist_name)), '::', LOWER(TRIM(a.album_name))))) AS canonical_album_key,
       ANY_VALUE(e.album_description) AS album_description,
@@ -122,6 +142,7 @@ def fetch_album_page(album_id: str, user_id: str = None) -> dict:
 
     r = rows[0]
     canon = r["canonical_album_key"]
+    album_label = r["label"] or _fetch_album_label(bq, album_id, user_id)
 
     n_row = _fetch_narrative_row(bq, canon)
     narrative = _parse_narrative(n_row)
@@ -167,7 +188,7 @@ def fetch_album_page(album_id: str, user_id: str = None) -> dict:
         "artist_name": r["artist_name"] or "Unknown Artist",
         "image_url": r["image_url"],
         "release_year": r["release_year"],
-        "label": r["label"],
+        "label": album_label,
         "album_description": r["album_description"],
         "personnel": r["personnel"],
         "macro_genre": r["macro_genre"],
