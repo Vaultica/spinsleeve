@@ -1348,10 +1348,13 @@
             const desc = a.album_description ? `<p class="italic text-sm text-gray-400 mt-3">${esc(a.album_description)}</p>` : '';
             return `<div class="grid grid-cols-1 lg:grid-cols-[440px_1fr] gap-10 items-start">
                 <div class="lg:sticky lg:top-20 space-y-4"><div class="bg-gray-900 border border-gray-800 rounded-xl p-5">
-                    <img src="${esc(a.album_image_url)}" alt="${esc(a.album_name)}" class="w-full rounded-lg shadow-2xl border border-gray-800">
+                    <div class="relative">
+                        <img src="${esc(a.album_image_url)}" alt="${esc(a.album_name)}" class="w-full rounded-lg shadow-2xl border border-gray-800">
+                        <button onclick="gfPlayFull(this, this.dataset, true)" data-album-id="${esc(a.album_id)}" data-album-name="${esc(a.album_name)}" data-artist="${esc(a.album_artist_name)}" data-cover="${esc(a.album_image_url)}" title="Play full album on SpinSleeve" aria-label="Play full album on SpinSleeve" class="absolute bottom-3 right-3 w-11 h-11 rounded-full bg-[#1DB954] hover:bg-[#1ed760] text-black flex items-center justify-center text-lg shadow-lg transition">▶</button>
+                    </div>
                     <h1 class="text-2xl font-black text-white leading-tight mt-4">${esc(a.album_name)}</h1>
                     <p class="text-sm font-semibold text-emerald-400 mt-0.5">${esc(a.album_artist_name)}</p>
-                    <p class="mono text-[10px] text-gray-500 mt-1" style="font-family:ui-monospace,Menlo,monospace;">${esc(a.release_year || '')}</p>
+                    <p class="mono text-[10px] text-gray-500 mt-1" style="font-family:ui-monospace,Menlo,monospace;">${esc([a.album_label || a.label, a.release_year].filter(Boolean).join(' · '))}</p>
                     <div class="mt-4 p-3 rounded-2xl bg-black/40 border border-gray-800 flex flex-col gap-2">
                       <div class="flex items-center gap-3">
                         <button onclick="gfTogglePreview(this, currentGatefoldAlbum)" class="w-10 h-10 rounded-full bg-emerald-500 hover:bg-emerald-400 text-black flex items-center justify-center text-sm shrink-0">▶</button>
@@ -1362,10 +1365,15 @@
                       </div>
                     </div>
                     ${gfScoreChips(a)}
-                    <button onclick="gfPlayFull(this, this.dataset)" data-album-id="${esc(a.album_id)}" data-album-name="${esc(a.album_name)}" data-artist="${esc(a.album_artist_name)}" data-cover="${esc(a.album_image_url)}" class="mono mt-4 w-full text-[10px] uppercase tracking-wider px-2 py-2 rounded bg-emerald-600/20 text-emerald-400 border border-emerald-600/40 hover:bg-emerald-600/30" style="font-family:ui-monospace,Menlo,monospace;">▶ Play Full Album</button>
-                    <div class="flex gap-2 mt-3">
-                        <a href="${esc(a.album_url)}" target="_blank" rel="noopener" class="flex-1 text-center mono text-[10px] uppercase px-2 py-1.5 rounded bg-[#1DB954]/10 text-[#1DB954] border border-[#1DB954]/30 hover:bg-[#1DB954]/20" style="font-family:ui-monospace,Menlo,monospace;">Spotify ↗</a>
-                        <a href="https://music.apple.com/search?term=${encodeURIComponent(a.album_artist_name + ' ' + a.album_name)}" target="_blank" rel="noopener" class="flex-1 text-center mono text-[10px] uppercase px-2 py-1.5 rounded bg-gray-800 text-gray-400 border border-gray-700 hover:text-white" style="font-family:ui-monospace,Menlo,monospace;">Apple ↗</a>
+                    <div class="flex flex-col gap-2 mt-4">
+                        <a href="${esc(a.album_url)}" target="_blank" rel="noopener" class="w-full py-2.5 rounded-xl bg-[#1DB954] hover:bg-[#1ed760] text-black font-extrabold text-xs flex items-center justify-center gap-2 transition shadow">
+                            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="currentColor"><path d="M12 0C5.373 0 0 5.373 0 12s5.373 12 12 12 12-5.373 12-12S18.627 0 12 0zm5.498 17.306c-.218.358-.684.472-1.042.254-2.855-1.745-6.449-2.14-10.684-1.173-.41.093-.816-.164-.91-.573-.093-.41.164-.817.573-.91 4.636-1.06 8.607-.611 11.81 1.35.358.218.472.684.253 1.052zm1.467-3.26c-.275.448-.865.59-1.313.315-3.268-2.008-8.25-2.59-12.115-1.416-.503.153-1.034-.136-1.187-.64-.153-.504.136-1.035.64-1.188 4.414-1.34 9.907-.69 13.66 1.616.448.275.59.865.315 1.313zm.126-3.41c-3.918-2.327-10.37-2.542-14.103-1.408-.6.183-1.238-.157-1.421-.758-.182-.601.157-1.239.758-1.421 4.29-1.303 11.41-1.053 15.908 1.616.539.32.716 1.02.396 1.56-.32.539-1.02.716-1.56.396z"/></svg>
+                            <span>Play on Spotify</span>
+                        </a>
+                        <a href="https://music.apple.com/search?term=${encodeURIComponent(a.album_artist_name + ' ' + a.album_name)}" target="_blank" rel="noopener" class="w-full py-2.5 rounded-xl bg-[#fc3c44]/15 hover:bg-[#fc3c44]/25 text-[#fc3c44] border border-[#fc3c44]/30 font-bold text-xs flex items-center justify-center gap-2 transition shadow">
+                            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="currentColor"><path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z"/></svg>
+                            <span>Open in Apple Music</span>
+                        </a>
                     </div>
                 </div></div>
                 <div class="text-xs leading-relaxed">
@@ -1380,12 +1388,12 @@
             </div>`;
         }
 
-        async function gfPlayFull(btn, d) {
+        async function gfPlayFull(btn, d, iconOnly = false) {
             btn.innerText = '…';
             // Reuse the crate's SpinSleeve player: SDK device in this tab + turntable bar
             const ok = await spinAlbum(d.albumId, d.albumName, d.artist, d.cover);
-            if (ok) { stopPreview(); btn.innerText = '❚❚ Spinning…'; }
-            else { btn.innerText = '▶ Play Full Album'; showToastHint(); }
+            if (ok) { stopPreview(); btn.innerText = iconOnly ? '❚❚' : '❚❚ Spinning…'; }
+            else { btn.innerText = iconOnly ? '▶' : '▶ Play Full Album'; showToastHint(); }
         }
 
         let currentGatefoldAlbum = null;

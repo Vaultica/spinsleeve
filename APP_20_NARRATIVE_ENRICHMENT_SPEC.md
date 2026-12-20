@@ -1,6 +1,6 @@
 # APP-20: Deep Gatefold — Album Narrative & Critical Reception Enrichment
 
-> Status: **In progress (PR #17): Phases 1, 2 and 4 built; Tier B deferred; prod rollout pending sign-off** | Depends on: `APP-16` (two-tier enrichment, `canonical_album_key`), `APP-18` (semantic classification), `APP-19` LLM secrets/runbook pattern
+> Status: **In progress (PR #42): Tier A pipeline, album page/overlay, shared turntable, and version-aware caching built; Tier B deferred; prod rollout pending sign-off** | Depends on: `APP-16` (two-tier enrichment, `canonical_album_key`), `APP-18` (semantic classification), `APP-19` LLM secrets/runbook pattern
 > Owner: Serge Bouschet
 
 ---
@@ -52,7 +52,9 @@ not in scope for `APP-20`.
 | **CritiqueBrainz** (MetaBrainz) | CC-licensed community reviews (safe to store & display verbatim) | Free Web API | **MusicBrainz release-group ID — already stored** by `fetch_musicbrainz_data()` |
 | **ListenBrainz** (optional) | Coverage/popularity signal for ranking which albums deserve long-tail fetch | Free API | MBID / recording-msid |
 
-### Tier B — Long-tail review retrieval (in scope, Phase 3)
+### Tier B — Long-tail review retrieval (deferred)
+
+**Deferred in PR #42:** no search provider/key is configured; this is not part of the current deployment.
 
 No single database covers obscure artists. For albums still uncovered after Tier A:
 
@@ -101,132 +103,26 @@ composable, attributed sections. All sections are optional and independently hid
 }
 ```
 
-### 3.1 Gatefold Layout & Metadata Presentation (UI Contract)
+### 3.1 Album Page & Overlay Narrative Presentation
 
-The goal is a gatefold that *visually organizes* the additional metadata instead of appending
-another prose blob. The current layout renders one italic paragraph (`#modalDescription`), a
-flat score-chip row (`#modalScores`), tracklisting, and personnel — see the live structure in
-`src/report_v2/templates/explorer.html` (`<!-- Liner Notes & Reordered Sections (APP-01 Sequence) -->`)
-and the same block in `pals.html` / `recommend.html`.
+**As-built scope (PR #42):** this contract applies to the server-rendered `/album/<id>` page and the crate's client-side overlay. Pals and recommend retain their existing APP-16 modal layout and album links; no shared gatefold-partial migration is implied.
 
-**Narrative block layout (replaces the single paragraph):**
+- **Hero pull-quote:** render `pull_quote` and its attribution only when present.
+- **The Story / The Sound:** render `background` and `sound_and_style` independently, with APP-16 genre/mood/tag chips when available.
+- **Critical reception:** render score chips and linked publication entries when present. The album page has no right-side anchor rail.
+- **Legacy and provenance:** render optional legacy text and source links; do not render an empty provenance block.
+- **Fallback:** use the APP-16 description when no golden narrative exists, and hide empty sections. The current implementation does not add a separate long-narrative toggle.
 
-1. **Hero pull-quote** — `pull_quote` in larger italic serif-feel type with em-dash attribution
-   ("— Pitchfork"). Rendered only when a quote exists; the visual anchor of the block.
-2. **"The Story"** (`background`) — regular prose under the existing mono-uppercase section
-   header style (`text-[10px] font-mono uppercase tracking-wider text-gray-400`).
-3. **"The Sound"** (`sound_and_style`) — prose directly beneath, with the APP-16 semantic tag
-   strip (`#modalSemanticTags`, currently recommend.html-only) relocated here in **all three
-   templates** for parity.
-4. **Critical Reception panel** — an inset card (`bg-gray-800/40 rounded-lg border border-gray-800 p-3`)
-   containing: (a) the existing score-badge chip row (Metacritic / Pitchfork / AllMusic /
-   Guardian / Discogs), and (b) up to 3 reception entries, each a one-line quote fragment with
-   publication, score, and an external-link icon opening `url`. The right-side anchor rail's
-   ⭐ anchor retargets from `#modalScores` to this panel (`#modalReceptionSection`); the 📖
-   anchor keeps targeting the narrative block.
-5. **Legacy note** (`legacy`) — single short italic line under the reception panel, hidden when null.
-6. **Provenance footer** — compact mono line: `Compiled from Wikipedia · Pitchfork · Last.fm · CritiqueBrainz`
-   with links, derived from the `provenance` JSON. Liner-notes-ethics made visible (spec §7).
+### 3.2 Full-Page Gatefold and Crate Overlay (`/album/<album_id>`)
 
-**Progressive disclosure & degradation:**
+**As-built decision (PR #42): dual entry points; modal and page coexist.** Direct deep links and refreshes use the authenticated, server-rendered `/album/<album_id>` route (plus `/beta` alias). The route delegates data assembly to `services/album.py`; both album queries are scoped by the session `user_id`.
 
-- Sections render/hide independently (no placeholders); templates must not depend on the
-  golden narrative existing.
-- **Fallback parity:** when only the legacy `APP-16` description exists (no golden row), the
-  block renders exactly today's single-italic-paragraph layout — zero regression for
-  un-enriched albums.
-- Narrative > ~900 chars truncates behind an inline "Read full liner notes" toggle
-  (no new modal; expands in place, consistent with gatefold interaction patterns).
-- Mobile: reception entries stack; the anchor rail is already `hidden lg:flex` and unchanged.
-
-### 3.2 Full-Page Gatefold Migration (`/album/<album_id>`)
-
-**Decision (user-approved on PR #17): dual entry points, modal and page coexist.** Clicking
-the album artwork/sleeve anywhere opens the full album narrative page at `/album/<album_id>`;
-the existing open-book (📖) gatefold icon keeps opening the in-page modal for a quick glance.
-The gatefold modal survives cutover but stops accumulating new surfaces: all deep content
-(APP-20 narrative, reception, listening history) is page-only. This ends the
-pattern of bolting every new metadata surface (APP-01, APP-16, APP-19B, APP-20) onto a cramped
-three-times-duplicated modal.
-
-* **Route & layers (strict invariants):**
-  - New blueprint `src/report_v2/routes/album.py`: `GET /album/<album_id>` + `/beta/album/<album_id>`
-    alias (same dual-registration pattern as existing crate routes). Renders `templates/album.html`.
-  - Data assembly in `src/report_v2/services/album.py`: golden `album_narrative` +
-    `album_enriched_metadata` joins on `canonical_album_key`, per-user overlay (plays, saved
-    state, inscriptions) filtered by `user_id`, preview/tracklist reuse of existing services.
-    Route handles HTTP only.
-  - Authentication follows the app-wide session model (no public unauthenticated album pages;
-    `BRAND-01` landing page remains the public surface).
-* **Modal cutover (slim, don't delete):**
-  - The full sleeve on crate cards becomes a navigation target: `click` on the artwork opens
-    `location.assign('/album/' + album.album_id)` (soft-navigated per the model below), while
-    the existing open-book icon retains `openGatefold(album)` → modal. Both are real
-    `<button>`s/links with distinct accessible names; the sleeve target must not conflict with
-    hover-preview or play interactions (stop propagation ordering documented in the build).
-  - After cutover: strip the modal back to its current APP-01/APP-16 surfaces (no narrative or
-    reception additions); remove the mobile compact header block only if unused.
-    Hover-preview cards are untouched.
-  - The §3.1 layout contract (hero pull-quote, Story/Sound, reception panel, provenance footer)
-    transfers to the page verbatim.
-* **Shared partials (dedupe 3 templates):**
-  - Extract gatefold sections into `src/report_v2/templates/partials/gatefold/`:
-    `hero.html` (cover, title, artist, platter/player, score badges, Spotify/Apple links),
-    `narrative.html` (pull-quote, Story, Sound + tag strip), `reception.html` (panel per §3.1),
-    `tracklist.html` (APP-01 side splits), `personnel.html`, `provenance.html`.
-  - The album page composes these partials; templates import only what they still need.
-* **Page layout:**
-  - Desktop two-column: left sticky rail — artwork, virtual platter + 30s needle-drop player,
-    score badges, external deep links; right column — narrative sections, critical reception,
-    legacy, tracklisting, listening history (plays per month), personnel, provenance, and room
-    for future surfaces (related albums via Crate Digger hooks, APP-11 inscriptions).
-  - **No sticky section index (user-approved on PR #17):** the right-edge anchor rail is not
-    carried over — a single page scrolls naturally; browser find/scroll suffices.
-  - **No empty sections (user-approved on PR #17):** every section (reception, listening
-    history, personnel, etc.) renders only when its data exists for the album — a section
-    header with no content is never displayed. Per-album pages therefore vary in length;
-    the fallback chain (§8) decides what remains.
-* **Navigation model — soft navigation over a fully server-rendered page (user-approved):**
-  - The page MUST be fully server-renderable at `GET /album/<album_id>` (deep links, refresh,
-    no-JS fallback all land here). This is the baseline and the link-sharing mechanism:
-    album URLs are real, copy-pasteable, and shareable.
-  - On crate→gatefold clicks, the client fetches the server-rendered gatefold (same shared
-    partials, standalone fragment) and swaps it into a container, updating the URL via
-    `history.pushState`. The crate page never unloads.
-  - **Hard requirement — zero audio interruption:** the page-level `activeAudio` element
-    (APP-08 30s needle-drop) is untouched by the swap; playback continues exactly as it does
-    with today's modal (`currentHoverKey` continuity preserved).
-  - **Hard requirement — lossless crate state:** filters, sort, view scope, digger results
-    (`currentCandidateAlbums`), and scroll position are never destroyed by navigation. Back
-    (browser back via `popstate`, forward re-swap, or the in-app `← Back to Crate` button)
-    restores the exact crate state — same filters applied, same dig results rendered — with a
-    post-return hook to refresh visible card badges (owned/played) if the gatefold mutated them.
-  - `history.state` carries the minimal swap context (`{gatefold: album_id}`) so back/forward
-    re-swap deterministically; the crate grid snapshot stays in the live DOM.
-  - The in-app `← Back to Crate` button and deep-link arrivals default to `← Back to Explorer`;
-    deep-link loads bootstrap the full page (no swap layer needed).
-  - Edge handling: single history level per crate⇄gatefold pair (no double-push); `pageshow`
-    bfcache restores identically; virtual pageview emitted on each swap for analytics.
-* **Performance & cost:**
-  - Zero-latency target preserved: golden tables are global (no per-user scans); Datastore
-    caches reused; `maximum_bytes_billed` on any ad-hoc query; APP-19B three-tier gatefold
-    support for unowned/discovery albums with the same fallback chain (§8).
-  - Per-album `<title>` / meta description for shareable links (authenticated audience only).
-* **Rollout:** Phase 4 in §12 — page behind `?gatefold_page=1` opt-in flag → cutover default →
-  modal deletion commit. Feature-suffixed validation before sign-off per guardrails.
-
-**Data plumbing:** all of the above is served from the golden `album_narrative` row joined in
-`src/report_v2/services/catalog.py` / `services/album.py` (§4); the page template receives the
-structured object server-side — no additional client fetches beyond preview/tracklist reuse.
-
-Serving rules:
-
-- Read path joins `album_narrative` (golden, §4) on `canonical_album_key` in
-  `src/report_v2/services/catalog.py`; zero additional BigQuery calls beyond the existing join.
-- Templates render `critical_reception` as chips: publication + score + quoted fragment,
-  each linking to `url` (full attribution, like a liner-notes credits page).
-- Quotes are capped at ≤25 words per publication; only **CC-licensed** sources
-  (CritiqueBrainz, Wikipedia text) may be reproduced at greater length.
+- **Crate navigation:** sleeve/artwork clicks call `openAlbumPage()` in `explorer.html`. The existing crate DOM stays alive, the URL is updated with `history.pushState`, and the overlay fetches the narrative and tracklist APIs. Back/`popstate` closes the overlay and restores the crate state. This is a client-side overlay, not a server-rendered fragment fetch-swap.
+- **Modal:** the existing `openGatefold()` quick-glance modal remains. Pals and recommend keep their existing album links and modal behavior; the overlay/turntable is not ported to those templates.
+- **Shared partials:** only `partials/turntable.html` and `partials/turntable.js` are shared by the album page and explorer. The broader `partials/gatefold/*` extraction is deferred.
+- **Page content:** artwork, title/artist/year/label, score chips, SpinSleeve full-album playback, Spotify/Apple links, narrative sections, linked reception, tracklist with 30-second previews, personnel, and provenance when present. The listening-history/monthly-plays chart is intentionally omitted from the page load; `total_plays` and `monthly_plays` remain null until a cached implementation is chosen.
+- **Cache freshness:** page and narrative memory caches are keyed by `(user_id, album_id)`, retain a 300-second TTL, and store `(prompt_version, generated_at)`. The fast path compares the cached prompt version with the shared `APP20_PROMPT_VERSION` before any BigQuery read, so repeat loads do not query BigQuery. Pipeline and web deployments must use the same `APP20_PROMPT_VERSION` value. A prompt bump rebuilds both page and overlay data; same-version raw updates wait for TTL (`shortcut: use inputs_hash for immediate detection`).
+- **Deferred rollout:** no `?gatefold_page=1` flag, fetch-swap migration, modal slimming, or modal deletion is implemented. Those require a separate product decision.
 
 ---
 
@@ -242,7 +138,7 @@ Cloud Run Job (enrich.py, daily batch)
   │    ├─ fetch_theaudiodb_album()          → enrichment_raw_theaudiodb    (new)
   │    └─ fetch_critiquebrainz_reviews()    → enrichment_raw_critiquebrainz(new)
   │
-  ├─ Stage R2: Long-tail review fetch (ONLY if Tier A yields no review prose)
+  ├─ Stage R2 (deferred): Long-tail review fetch (ONLY if Tier A yields no review prose)
   │    └─ fetch_web_reviews(search_api)     → enrichment_raw_web_reviews   (new, N=3 pages)
   │
   └─ Stage S:  LLM synthesis job (separate batch, budgeted)
@@ -263,12 +159,10 @@ Key decisions:
    selects albums with raw input but no golden narrative, batches LLM calls, writes
    `album_narrative`. No LLM call ever happens on a user request path (mirrors `APP-19B`
    pre-warm discipline).
-4. **Long-tail budget control:** Stage R2 runs only for albums with zero review prose after
+4. **Long-tail budget control (deferred with Tier B):** Stage R2 runs only for albums with zero review prose after
    Tier A, ordered by listener weight (plays + Last.fm listeners + ListenBrainz), capped at
    `APP20_WEB_FETCH_DAILY_BUDGET` (default 100 albums/day). Cache hit = never re-fetch.
-5. **Rate limiting:** per-source token-bucket (Wikipedia 1 rps w/ polite UA, TheAudioDB 0.5 rps,
-   Last.fm 1 rps, search API per provider quota); exponential backoff on 429/5xx; all timeouts
-   5s like existing fetchers.
+5. **Rate limiting:** Tier A collectors use timeouts, a 429 retry, and source-specific sleeps. The shared token-bucket and search-api quota work is deferred with Tier B; no `ratelimit.py` is currently shipped.
 
 ### 4.1 Album ↔ Source Matching & Candidate Resolution
 
@@ -310,8 +204,8 @@ Every added source multiplies the risk.
   that source — partial source coverage is fine, wrong coverage is not.
 - Matching is versioned with `extractor_version`; bumping it re-runs matching over cached
   `raw_payload` without refetching sources.
-- The existing `results[0]` behaviours in Discogs/MusicBrainz fetchers are migrated onto the
-  shared matcher as part of Phase 1 (behavior-preserving for exact hits, safer for the rest).
+- The existing `results[0]` behaviours in Discogs/MusicBrainz fetchers remain unchanged in the
+  current deployment; migrating them to the shared matcher is deferred.
 
 ---
 
@@ -330,7 +224,7 @@ New Tier-1 raw tables share the `APP-16` raw shape:
   `tadb_mood`, `tadb_theme`, `tadb_url`
 - `enrichment_raw_critiquebrainz`: `cb_release_group_id`, `reviews JSON`
   (`[{text, rating, license, author, url}]`)
-- `enrichment_raw_web_reviews`: `search_query`, `results JSON`
+- `enrichment_raw_web_reviews` (deferred with Tier B): `search_query`, `results JSON`
   (`[{url, title, published_on, extracted_text}]`), `fetch_status`
 
 New Tier-2 golden table `album_narrative`:
@@ -391,10 +285,10 @@ filtering; the narrative itself is served from `album_narrative`.
 Assume ~200 albums/day in enrichment backlog, ~10k album catalog:
 
 - Raw Tier A: free APIs, ~5 req/album, well inside limits; zero direct cost.
-- Stage R2 long-tail: ≤100 search+fetch/day × ~8k tokens pages ≈ 0.8M tokens/day ceiling.
+- Stage R2 long-tail (deferred): ≤100 search+fetch/day × ~8k tokens pages ≈ 0.8M tokens/day ceiling if reopened.
 - Synthesis: ~1.5k input + 500 output tokens/album × 200/day ≈ 0.4M tokens/day with the
   `APP-19` configured provider (Gemini Flash tier) — pennies/day; hard stop via daily budget flag.
-- Serving: one pre-joined golden row per album; no added read-path latency.
+- Serving: user-scoped page assembly with version-aware memory caches; cached loads perform a lightweight latest-version read.
 
 ---
 
@@ -402,16 +296,18 @@ Assume ~200 albums/day in enrichment backlog, ~10k album catalog:
 
 | Path | Change |
 |---|---|
-| `src/pipeline_v2/enrich.py` | Upgrade `fetch_wikipedia_data()` to full-section extraction; add collectors for wikidata/lastfm/theaudiodb/critiquebrainz + raw-table writes; Stage R2 long-tail fetcher |
-| `src/pipeline_v2/matching.py` | **New** — shared album↔source matcher (normalization, artist+title scoring, ambiguity rejection, `match_status`) used by all fetchers (§4.1) |
-| `src/pipeline_v2/narrative.py` | **New** — LLM synthesis job, validation, `album_narrative` writer |
-| `src/pipeline_v2/ratelimit.py` | **New** — shared token bucket + backoff helper for fetchers |
-| `src/report_v2/services/catalog.py` | Join `album_narrative` into gatefold payload builders |
-| `src/report_v2/templates/explorer.html`, `pals.html`, `recommend.html` | §3.1 narrative layout during transition; after cutover: gatefold modal markup + JS removed, `openGatefold()` becomes a fetch-swap + `pushState` navigation (§3.2) |
-| `src/report_v2/routes/album.py`, `src/report_v2/services/album.py`, `src/report_v2/templates/album.html` | **New** — full-page gatefold route + data assembly + page template (§3.2) |
-| `src/report_v2/templates/partials/gatefold/*.html` | **New** — shared gatefold section partials (hero, narrative, reception, tracklist, personnel, provenance) |
-| `spinsleeve_gatefold_page_mockup.html` | **New** — static full-page gatefold mockup (two-column layout, back button, listening-history chart) |
-| `tests/` | Unit tests (all HTTP mocked) per §11 |
+| `src/pipeline_v2/enrich_app20.py` | Tier A collectors, raw-table setup, and QA batch runner |
+| `src/pipeline_v2/matching.py` | Shared candidate normalization, scoring, and ambiguity matching |
+| `src/pipeline_v2/narrative.py` | Batch LLM synthesis, validation, `album_narrative` writer, and `PROMPT_VERSION` |
+| `src/report_v2/routes/album.py` | Authenticated album page and narrative API routes |
+| `src/report_v2/services/album.py` | User-scoped page assembly and version-aware memory caches |
+| `src/report_v2/templates/album.html` | Full album page |
+| `src/report_v2/templates/explorer.html` | Crate overlay, dual entry, and retained quick-glance modal |
+| `src/report_v2/templates/partials/turntable.*` | Shared SpinSleeve player partials |
+| `src/report_v2/app.py`, `app_config.py` | Blueprint registration, QA dataset, and import-path support |
+| `src/report_v2/templates/pals.html`, `recommend.html` | Existing album links retained; no overlay port |
+| `tests/test_app20_*.py` | Mocked pipeline, template, tenant/auth, and cache regression tests |
+| `spinsleeve_gatefold_page_mockup.html` | Static design reference; not a runtime dependency |
 
 ---
 
@@ -419,29 +315,29 @@ Assume ~200 albums/day in enrichment backlog, ~10k album catalog:
 
 1. `fetch_wikipedia_full_sections` — section split on fixture wikitext; discography/redirect guards; remaster-name cleaning (reuse `clean_search_term`).
 2. Each new collector — fixture JSON → typed dict; 429/timeout → `{}` (never raises).
-2b. Matcher (`matching.py`) — fixture candidate sets: exact/token/fuzzy scoring on artist+title; edition/compilation penalties; ambiguity margin → `no match`; ID-first path bypasses search; `match_status`/`match_score` written to raw rows; Discogs/MusicBrainz fixtures previously resolved via `results[0]` verified against the shared matcher.
-3. Long-tail gate — no review prose triggers R2; existing prose skips; daily budget enforced.
+2b. Matcher (`matching.py`) — fixture candidate sets cover exact/token/fuzzy scoring, edition penalties, ambiguity rejection, and ID-first behavior. Migration of legacy Discogs/MusicBrainz fetchers to the shared matcher is deferred.
+3. Long-tail gate — deferred with Tier B; no current deployment coverage is claimed.
 4. Synthesis validator — fabricated URL without matching source is dropped; >25-word non-CC quote rejected; valid fixture passes end-to-end into `album_narrative` row (mock BQ client).
-5. Gatefold page — route renders with/without golden narrative row; unowned three-tier fallback; crate→gatefold swap updates URL via `pushState` and does not interrupt `activeAudio`; popstate back/forward re-swap; crate state (filters, sort, dig results, scroll) intact after return; direct deep-link load renders the full page.
-6. Template rendering — narrative sections render/hide correctly; source chips link correctly; shared partials render identically on the page.
+5. Gatefold page/overlay — route renders with/without golden narrative; crate overlay updates the URL via `pushState` and preserves the crate DOM on back; direct deep links render the full page. Tenant filtering, API auth, and cache-version behavior have focused mocked tests.
+6. Template rendering — narrative sections render/hide correctly; source chips link correctly; shared turntable partials render on the album page and explorer. Pals/recommend retain their existing album links.
 7. Guardrail compliance — no writes to production tables in tests (feature-suffixed fixtures only).
 
 ---
 
 ## 12. Rollout
 
-1. **Phase 1 (Tier A):** Wikipedia full sections + Wikidata + CritiqueBrainz (zero new keys needed beyond free registrations).
-2. **Phase 2:** Last.fm + TheAudioDB collectors; narrative synthesis job; gatefold UI sections.
-3. **Phase 3:** Long-tail web review fetch (choose provider in open questions), budgeted.
-4. **Backfill:** nightly job order = heavy-rotation albums → owned albums → unowned; feature-suffixed tables until sign-off, then promote per `APP-16` pattern.
-5. **Phase 4 — Gatefold page cutover (§3.2):** ship `/album/<album_id>` behind `?gatefold_page=1` → validate narrative/reception rendering + crate state restoration + dual entry (sleeve click → page, 📖 icon → modal) → flip default → slim the modal in the three crate templates (§3.2).
-6. Explicit human sign-off required before any BigQuery DDL/DML or live deployment (guardrails §1).
+1. **Phase 1/2 (Tier A):** collectors, synthesis, album page, and crate overlay are implemented; focused tests pass, with live QA and production rollout still pending.
+2. **Phase 3 (Tier B):** deferred; no search provider/key is configured.
+3. **Cache freshness:** implemented with TTL plus shared `APP20_PROMPT_VERSION` invalidation in both page and overlay paths; same-version raw updates use TTL expiry.
+4. **Backfill:** production backfill/enrichment remains pending explicit human sign-off and must use the QA dataset first.
+5. **Gatefold rollout:** dual page/overlay entry with the existing modal is the current behavior. A future fetch-swap migration, broader shared partials, or modal slimming requires separate approval.
+6. Explicit human sign-off is required before any production BigQuery DDL/DML or live deployment.
 
 ---
 
 ## 13. Open Questions (block nothing; resolve during build)
 
-1. Search-API provider for Stage R2 (Exa vs. Tavily vs. Brave): pick on price/quote-quality after Phase 2.
+1. Search-API provider for deferred Stage R2 (Exa vs. Tavily vs. Brave): revisit only if Tier B is reopened.
 2. Sonemic (RYM) data-access registration — worth pursuing for community ratings at scale?
 3. TiVo/Xperi licensing — defer until a funding model exists.
 4. Non-English albums: synthesize in English from native sources, or preserve source language?

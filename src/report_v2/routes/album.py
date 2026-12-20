@@ -15,10 +15,11 @@ album_bp = Blueprint("album", __name__)
 
 @album_bp.route("/api/album/<album_id>/narrative")
 @album_bp.route("/beta/api/album/<album_id>/narrative")
+@login_required
 def api_album_narrative(album_id):
     """Golden narrative for the soft-nav gatefold overlay (crate data covers the rest)."""
     from services.album import fetch_album_narrative
-    return fetch_album_narrative(album_id)
+    return fetch_album_narrative(album_id, user_id=session.get("user_id"))
 
 
 @album_bp.route("/album/<album_id>")

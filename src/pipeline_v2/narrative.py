@@ -33,7 +33,8 @@ logger = logging.getLogger("spinsleeve_narrative_app20")
 
 PROJECT_ID = os.environ.get("GCP_PROJECT", "secret-compass-181513")
 DATASET_V2 = os.environ.get("BQ_DATASET", "spotify_v2")
-PROMPT_VERSION = "app20-narrative-1.0"
+# Keep APP20_PROMPT_VERSION aligned across pipeline and web deployments.
+PROMPT_VERSION = os.getenv("APP20_PROMPT_VERSION", "app20-narrative-1.0")
 DEFAULT_MODEL = "gemini-3.5-flash-lite"
 MAX_INPUT_CHARS = 24000  # ~6k tokens, truncate longest source first
 

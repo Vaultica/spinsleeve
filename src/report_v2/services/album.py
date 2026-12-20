@@ -4,15 +4,64 @@ SpinSleeve APP-20 Album Page Service (`services/album.py`)
 Data assembly for the full-page gatefold at /album/<album_id> (spec §3.2).
 Route layer (routes/album.py) stays HTTP-only.
 """
+import json
 import logging
 from datetime import datetime, timezone
 from google.cloud import bigquery
 
-from app_config import PROJECT_ID, DATASET_V2, logger
+from app_config import PROJECT_ID, DATASET_V2, PROMPT_VERSION, logger
 
-_narrative_memory_cache = {}
-_page_memory_cache = {}  # album_id -> (fetched_at_monotonic, payload)
+_narrative_memory_cache = {}  # (user_id, album_id) -> cache entry
+_page_memory_cache = {}  # (user_id, album_id) -> cache entry
 PAGE_CACHE_TTL_SECONDS = 300
+MAX_ALBUM_QUERY_BYTES = 1024**3  # 1 GiB cap for album-page reads
+_NARRATIVE_FIELDS = (
+    "background", "sound_and_style", "legacy", "pull_quote", "pull_quote_source",
+    "critical_reception", "provenance", "source_urls", "narrative_quality_score",
+)
+
+
+def _version(row):
+    # A missing narrative is cacheable too; tie it to the current recipe.
+    if not row or not row.get("prompt_version"):
+        return (PROMPT_VERSION, None)
+    return (row.get("prompt_version"), row.get("generated_at"))
+
+
+def _cache_is_fresh(entry, now):
+    # shortcut: same-version raw updates wait for TTL, <when to upgrade: use inputs_hash>
+    return (
+        isinstance(entry, dict)
+        and now - entry.get("fetched_at", 0) < PAGE_CACHE_TTL_SECONDS
+        and entry.get("version", (None, None))[0] == PROMPT_VERSION
+    )
+
+
+def _parse_narrative(row):
+    if not row:
+        return None
+    row = dict(row)
+    if not any(row.get(field) for field in ("background", "sound_and_style", "legacy", "pull_quote", "critical_reception")):
+        return None
+    narrative = {field: row.get(field) for field in _NARRATIVE_FIELDS}
+    reception = narrative.get("critical_reception")
+    if isinstance(reception, str):
+        try:
+            narrative["critical_reception"] = json.loads(reception) or []
+        except (ValueError, TypeError):
+            narrative["critical_reception"] = []
+    return narrative
+
+
+def _fetch_narrative_row(bq, canon):
+    rows = list(bq.query(f"""
+        SELECT * FROM `{PROJECT_ID}.{DATASET_V2}.album_narrative`
+        WHERE canonical_album_key = @key
+        ORDER BY generated_at DESC LIMIT 1
+    """, job_config=bigquery.QueryJobConfig(
+        maximum_bytes_billed=MAX_ALBUM_QUERY_BYTES,
+        query_parameters=[bigquery.ScalarQueryParameter("key", "STRING", canon)])).result())
+    return dict(rows[0]) if rows else None
 
 
 def fetch_album_page(album_id: str, user_id: str = None) -> dict:
@@ -20,14 +69,17 @@ def fetch_album_page(album_id: str, user_id: str = None) -> dict:
     nullable — templates hide empty ones (spec §3.2 'no empty sections')."""
     if not album_id:
         return {"status": "error", "message": "Missing album_id"}
+    if not user_id:
+        return {"status": "error", "message": "Missing user_id"}
 
     import time as _time
-    cached = _page_memory_cache.get(album_id)
-    if cached and (_time.monotonic() - cached[0]) < PAGE_CACHE_TTL_SECONDS:
-        logger.info("album page cache hit %s (%.0fms saved)", album_id, 0)
-        return cached[1]
-
     t0 = _time.monotonic()
+    page_cache_key = (user_id, album_id)
+    cached = _page_memory_cache.get(page_cache_key)
+    if isinstance(cached, dict) and cached.get("payload") and _cache_is_fresh(cached, _time.monotonic()):
+        logger.info("album page cache hit %s", album_id)
+        return cached["payload"]
+
     bq = bigquery.Client(project=PROJECT_ID)
 
     q = f"""
@@ -36,7 +88,7 @@ def fetch_album_page(album_id: str, user_id: str = None) -> dict:
       ANY_VALUE(a.artist_name) AS artist_name,
       ANY_VALUE(a.image_url) AS image_url,
       ANY_VALUE(a.release_year) AS release_year,
-      ANY_VALUE(a.label) AS label,
+      ANY_VALUE(COALESCE(NULLIF(a.label, ''), e.label)) AS label,
       ANY_VALUE(COALESCE(NULLIF(a.canonical_album_key, ''),
         CONCAT(LOWER(TRIM(a.artist_name)), '::', LOWER(TRIM(a.album_name))))) AS canonical_album_key,
       ANY_VALUE(e.album_description) AS album_description,
@@ -55,10 +107,15 @@ def fetch_album_page(album_id: str, user_id: str = None) -> dict:
     LEFT JOIN `{PROJECT_ID}.{DATASET_V2}.album_enriched_metadata` e
       ON COALESCE(NULLIF(a.canonical_album_key, ''), CONCAT(LOWER(TRIM(a.artist_name)), '::', LOWER(TRIM(a.album_name)))) = e.canonical_album_key
     WHERE a.album_id = @album_id
+      AND a.user_id = @user_id
     GROUP BY a.album_id
     """
     job = bq.query(q, job_config=bigquery.QueryJobConfig(
-        query_parameters=[bigquery.ScalarQueryParameter("album_id", "STRING", album_id)]))
+        maximum_bytes_billed=MAX_ALBUM_QUERY_BYTES,
+        query_parameters=[
+            bigquery.ScalarQueryParameter("album_id", "STRING", album_id),
+            bigquery.ScalarQueryParameter("user_id", "STRING", user_id),
+        ]))
     rows = list(job.result())
     if not rows:
         return {"status": "not_found", "message": f"Album {album_id} not in catalog"}
@@ -66,35 +123,20 @@ def fetch_album_page(album_id: str, user_id: str = None) -> dict:
     r = rows[0]
     canon = r["canonical_album_key"]
 
-    # Golden narrative (latest row wins; cheap memory cache)
-    cache_key = canon
-    if cache_key in _narrative_memory_cache:
-        narrative = _narrative_memory_cache[cache_key]
-    else:
-        n_rows = list(bq.query(f"""
-            SELECT background, sound_and_style, legacy, pull_quote, pull_quote_source,
-                   critical_reception, provenance, source_urls, narrative_quality_score
-            FROM `{PROJECT_ID}.{DATASET_V2}.album_narrative`
-            WHERE canonical_album_key = @key
-            ORDER BY generated_at DESC LIMIT 1
-        """, job_config=bigquery.QueryJobConfig(
-            query_parameters=[bigquery.ScalarQueryParameter("key", "STRING", canon)])).result())
-        narrative = dict(n_rows[0]) if n_rows else None
-        if len(_narrative_memory_cache) > 500:
-            _narrative_memory_cache.clear()
-        _narrative_memory_cache[cache_key] = narrative
+    n_row = _fetch_narrative_row(bq, canon)
+    narrative = _parse_narrative(n_row)
+    version = _version(n_row)
+    _narrative_memory_cache[page_cache_key] = {
+        "fetched_at": _time.monotonic(),
+        "version": version,
+        "narrative": narrative,
+    }
 
     # Listening history: plays per month (async endpoint, NOT in the page path —
     # this scans full playback_history and is too slow to block render)
     # total_plays now comes from the async endpoint too; page shows it when it arrives.
 
-    reception = []
-    if narrative and narrative.get("critical_reception"):
-        import json as _json
-        try:
-            reception = _json.loads(narrative["critical_reception"])
-        except (ValueError, TypeError):
-            reception = []
+    reception = (narrative.get("critical_reception") or []) if narrative else []
 
     # Score chips: prefer wikidata/discogs over scraped column scores
     search_term = f"{r['artist_name']} {r['album_name']}"
@@ -141,7 +183,11 @@ def fetch_album_page(album_id: str, user_id: str = None) -> dict:
         "generated_at": datetime.now(timezone.utc).isoformat(),
     }
     logger.info("album page assembled for %s in %.0fms", album_id, (_time.monotonic() - t0) * 1000)
-    _page_memory_cache[album_id] = (_time.monotonic(), result)
+    _page_memory_cache[page_cache_key] = {
+        "fetched_at": _time.monotonic(),
+        "version": version,
+        "payload": result,
+    }
     if len(_page_memory_cache) > 200:
         _page_memory_cache.clear()
     return result
@@ -152,53 +198,53 @@ def _monotonic():
     return _t.monotonic()
 
 
-def fetch_album_narrative(album_id: str) -> dict:
+def fetch_album_narrative(album_id: str, user_id: str = None) -> dict:
     """Golden narrative row for an album — the one thing the crate doesn't hold client-side.
     Single joined read + memory cache; powers the soft-nav gatefold overlay (spec §3.2)."""
-    import json as _json
+    if not album_id:
+        return {"status": "error", "message": "Missing album_id"}
+    if not user_id:
+        return {"status": "error", "message": "Missing user_id"}
+    cache_key = (user_id, album_id)
+    cached = _narrative_memory_cache.get(cache_key)
+    if _cache_is_fresh(cached, _monotonic()):
+        logger.info("narrative cache hit %s", album_id)
+        return {"status": "success", "narrative": cached.get("narrative")}
+
+    # A refresh here must not leave the full-page payload stale.
+    _page_memory_cache.pop(cache_key, None)
     t0 = _monotonic()
     bq = bigquery.Client(project=PROJECT_ID)
     n_rows = list(bq.query(f"""
-        SELECT n.background, n.sound_and_style, n.legacy, n.pull_quote, n.pull_quote_source,
-               n.critical_reception, n.provenance, n.narrative_quality_score,
-               k.canonical_album_key
+        SELECT n.*, k.canonical_album_key AS album_key
         FROM (
           SELECT ANY_VALUE(COALESCE(NULLIF(a.canonical_album_key, ''),
             CONCAT(LOWER(TRIM(a.artist_name)), '::', LOWER(TRIM(a.album_name))))) AS canonical_album_key
           FROM `{PROJECT_ID}.{DATASET_V2}.user_saved_albums` a
           WHERE a.album_id = @album_id
+            AND a.user_id = @user_id
         ) k
         LEFT JOIN `{PROJECT_ID}.{DATASET_V2}.album_narrative` n
           ON n.canonical_album_key = k.canonical_album_key
         ORDER BY n.generated_at DESC LIMIT 1
     """, job_config=bigquery.QueryJobConfig(
-        query_parameters=[bigquery.ScalarQueryParameter("album_id", "STRING", album_id)])).result())
-    if not n_rows or not n_rows[0]["canonical_album_key"]:
+        maximum_bytes_billed=MAX_ALBUM_QUERY_BYTES,
+        query_parameters=[
+            bigquery.ScalarQueryParameter("album_id", "STRING", album_id),
+            bigquery.ScalarQueryParameter("user_id", "STRING", user_id),
+        ])).result())
+    if not n_rows or not n_rows[0]["album_key"]:
         logger.info("narrative lookup %s: album not found (%.0fms)", album_id, (_monotonic() - t0) * 1000)
         return {"status": "not_found", "narrative": None}
-    canon = n_rows[0]["canonical_album_key"]
 
-    cached = _narrative_memory_cache.get(canon)
-    if cached and (_monotonic() - cached[0]) < PAGE_CACHE_TTL_SECONDS:
-        narrative = cached[1]
-        if narrative and isinstance(narrative.get("critical_reception"), str):
-            try:
-                narrative["critical_reception"] = _json.loads(narrative["critical_reception"])
-            except (ValueError, TypeError):
-                narrative["critical_reception"] = []
-        logger.info("narrative cache hit %s (%.0fms)", canon, (_monotonic() - t0) * 1000)
-        return {"status": "success", "narrative": narrative}
-
-    r = n_rows[0]
-    narrative = ({k: r[k] for k in ("background", "sound_and_style", "legacy", "pull_quote",
-                                    "pull_quote_source", "critical_reception", "provenance",
-                                    "narrative_quality_score")}
-                 if (r["pull_quote"] or r["background"]) else None)
-    if narrative and narrative.get("critical_reception"):
-        try:
-            narrative["critical_reception"] = _json.loads(narrative["critical_reception"])
-        except (ValueError, TypeError):
-            narrative["critical_reception"] = []
-    _narrative_memory_cache[canon] = (_monotonic(), narrative)
-    logger.info("narrative fetched %s (%.0fms)", canon, (_monotonic() - t0) * 1000)
+    n_row = dict(n_rows[0])
+    narrative = _parse_narrative(n_row)
+    if len(_narrative_memory_cache) > 500:
+        _narrative_memory_cache.clear()
+    _narrative_memory_cache[cache_key] = {
+        "fetched_at": _monotonic(),
+        "version": _version(n_row),
+        "narrative": narrative,
+    }
+    logger.info("narrative fetched %s (%.0fms)", album_id, (_monotonic() - t0) * 1000)
     return {"status": "success", "narrative": narrative}

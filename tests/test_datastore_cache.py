@@ -114,8 +114,8 @@ class TestDatastoreCatalogCache(unittest.TestCase):
         self.assertIsNone(result)
 
     @patch("services.catalog.get_catalog_from_datastore")
-    @patch("services.catalog.bigquery.Client")
-    def test_fetch_user_album_data_tier2_cache_hit(self, mock_bq_client_class, mock_get_ds_catalog):
+    @patch("services.catalog.get_bigquery_client")
+    def test_fetch_user_album_data_tier2_cache_hit(self, mock_get_bq_client, mock_get_ds_catalog):
         mock_get_ds_catalog.return_value = {
             "albums": [{"album_name": "OK Computer", "album_plays_display": "🔥 10 Plays", "added_at": "2024-05-12T15:30:00Z"}],
             "top_genres": ["alternative"],
@@ -128,15 +128,15 @@ class TestDatastoreCatalogCache(unittest.TestCase):
         # Datastore cache was checked and hit
         mock_get_ds_catalog.assert_called_once_with("cached_user")
         # BigQuery client was NEVER instantiated!
-        mock_bq_client_class.assert_not_called()
+        mock_get_bq_client.assert_not_called()
         self.assertEqual(res["albums"][0]["album_name"], "OK Computer")
 
     @patch("services.catalog.get_catalog_from_datastore")
-    @patch("services.catalog.bigquery.Client")
-    def test_fetch_user_album_data_app16_fields(self, mock_bq_client_class, mock_get_ds_catalog):
+    @patch("services.catalog.get_bigquery_client")
+    def test_fetch_user_album_data_app16_fields(self, mock_get_bq_client, mock_get_ds_catalog):
         mock_get_ds_catalog.return_value = None
         mock_bq = MagicMock()
-        mock_bq_client_class.return_value = mock_bq
+        mock_get_bq_client.return_value = mock_bq
 
         import pandas as pd
         df_fake = pd.DataFrame([

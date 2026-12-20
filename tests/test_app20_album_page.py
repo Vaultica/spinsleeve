@@ -60,6 +60,9 @@ class TestAlbumPageTemplate(unittest.TestCase):
         self.assertIn('id="turntableBar"', html)
         self.assertIn("async function spinAlbum", html)
         self.assertIn('spinAlbum("a1"', html)
+        self.assertIn('title="Play full album on SpinSleeve"', html)
+        self.assertIn("Play on Spotify", html)
+        self.assertIn("Open in Apple Music", html)
         with open(os.path.join(TEMPLATES_DIR, "explorer.html"), encoding="utf-8") as f:
             explorer = f.read()
         self.assertIn("{% include 'partials/turntable.js' %}", explorer)

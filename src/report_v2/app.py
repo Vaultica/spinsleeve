@@ -7,9 +7,9 @@ configures session cookies for Firebase Hosting, registers modular blueprints
 """
 import os
 import sys
-# Ensure src is in python path for pipeline_v2 imports
-sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
+# Prefer the repository src tree for pipeline_v2; report_v2 remains available for services.
 sys.path.insert(0, os.path.abspath(os.path.dirname(__file__)))
+sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 import logging
 
 from flask import Flask, session, Response, request
