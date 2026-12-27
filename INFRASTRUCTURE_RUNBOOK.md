@@ -278,6 +278,8 @@ gcloud builds list --filter="status=WORKING" --project=secret-compass-181513
     --image=europe-west2-docker.pkg.dev/secret-compass-181513/spotify-repo/spotify-dashboard-v2:latest \
     --region=europe-west2 \
     --memory=2Gi \
+    --cpu=1 \
+    --min-instances=0 \
     --service-account=spotify-data@secret-compass-181513.iam.gserviceaccount.com \
     --set-env-vars=GCP_PROJECT=secret-compass-181513 \
     --allow-unauthenticated
@@ -342,19 +344,29 @@ Notes:
   Verify a prod click logs `Vibe discovery (<provider>) pre-warm done` or
   `served from Datastore cache`, and watch for `Vibe discovery pre-warm thread failed`.
 
-#### Min Instances (no cold starts)
+#### Scaling & Resource Sizing (Cost Control)
+
+**Current live config (as of `2026-12-27`, revision `spotify-dashboard-beta-00106-p5g`):** `--min-instances=0`, `--cpu=1`, `--memory=2Gi`, `startup-cpu-boost: 'true'`.
+
+- **`minScale` reverted `1` → `0` (2026-12-27):** `min-instances=1` (enabled `2026-12-10`, rev `00103-cnr`) kept one instance billed 24/7 even with zero traffic. Reverted to scale-to-zero to eliminate idle billing floor (tradeoff: cold starts return after idle).
+- **`cpu` downscaled `2` → `1` (2026-12-27):** `2 vCPU` (undocumented bump on `2026-12-03`, rev `00090-h74`) added cost with minimal benefit for `--workers 1 --threads 8` Gunicorn traffic; `startup-cpu-boost: 'true'` handles cold-start bursts.
+- **`memory` kept at `2Gi`:** Required headroom for PyTorch CPU + `sentence-transformers` (`all-MiniLM-L6-v2`) + `pandas` + ~37 MB of local data files (`512Mi` previously OOM'd in `spotify-v2-enrichment-job`).
 
 ```bash
+# Re-enable an always-warm instance later if cold starts hurt UX (bills 24/7 at idle)
   gcloud run services update spotify-dashboard-beta \
     --region=europe-west2 \
     --min-instances=1
+
+# Current cost-saving config / revert
+  gcloud run services update spotify-dashboard-beta \
+    --region=europe-west2 \
+    --min-instances=0 \
+    --cpu=1
 ```
 
-Notes:
-- One always-warm instance removes cold starts on the dashboard; costs run
-  ~24/7 at idle request rate even with zero traffic.
-- Revert with `--min-instances=0`. Verify with
-  `gcloud run services describe spotify-dashboard-beta --region=europe-west2 --format='value(spec.template.metadata.annotations["autoscaling.knative.dev/minScale"])'`.
+Verify with:
+`gcloud run services describe spotify-dashboard-beta --region=europe-west2 --format="value(spec.template.metadata.annotations['autoscaling.knative.dev/minScale'],spec.template.spec.containers[0].resources.limits.cpu,spec.template.spec.containers[0].resources.limits.memory)"`.
 
 ### Legacy Service: `spotify-dashboard-service` (V1 Single-User - Deprecated)
 Retained for disaster recovery rollback. All public traffic has been flipped to `spotify-dashboard-beta` via Firebase Hosting.
