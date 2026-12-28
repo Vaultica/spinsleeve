@@ -25,6 +25,7 @@
    - [`APP-08`: Full-Length Virtual Turntable Player (Spotify Web Playback SDK)](#app-08-full-length-virtual-turntable-player-spotify-web-playback-sdk)
    - [`APP-11`: Collector’s Inscriptions: Personal Album Ratings & Archival Notes](#app-11-collectors-inscriptions-personal-album-ratings--archival-notes)
    - [`APP-17`: Unified Crate Workspace Architecture](#app-17-unified-crate-workspace-architecture)
+   - [`APP-20`: Deep Gatefold — Album Narrative & Critical Reception Enrichment](#app-20-deep-gatefold--album-narrative--critical-reception-enrichment)
 5. [Category: Tactical Polish & UX Streamlining (`POLISH`)](#5-category-tactical-polish--ux-streamlining-polish)
    - [`POLISH-02`: Library Explorer 30-Day Sort Initialization Fix](#polish-02-library-explorer-30-day-sort-initialization-fix)
    - [`POLISH-03`: Normalized Decimal Play Count & Contextual Badges](#polish-03-normalized-decimal-play-count--contextual-badges)
@@ -542,6 +543,15 @@ All new features and architectural changes must strictly adhere to these verifie
   - **Thin Route Handlers:** `src/report_v2/routes/crate.py` handles HTTP request parsing, session checks, and template/JSON rendering only; all data access and ranking logic reside in `src/report_v2/services/catalog.py`.
   - **Data Sanitization:** All BigQuery/Pandas outputs pass through `safe_str()`, `safe_int()`, and `safe_float()` to guarantee zero raw `NaN` or `NaT` values in JSON payloads.
   - **Cache Invalidation:** Saving an unowned album triggers explicit invalidation of affected Datastore cache keys (`UserCatalogCache`, `UserAnalyticsCache`).
+
+---
+
+### `APP-20`: Deep Gatefold — Album Narrative & Critical Reception Enrichment
+* **Status:** In progress (PR #42): Tier A pipeline, album page/overlay, shared SpinSleeve turntable, and version-aware caching are implemented and unit-tested; Tier B, live QA, and production rollout remain pending. Full design lives in [`APP_20_NARRATIVE_ENRICHMENT_SPEC.md`](APP_20_NARRATIVE_ENRICHMENT_SPEC.md).
+* **Pipeline:** `enrich_app20.py` collects Tier A sources; `matching.py` resolves candidates; `narrative.py` performs batch-only Gemini synthesis into `album_narrative` with `PROMPT_VERSION`, validation, and quality scoring. Tier B web-review retrieval is deferred.
+* **Serving:** `routes/album.py` provides authenticated `/album/<id>` and narrative API routes. `services/album.py` assembles user-scoped album data and caches page/narrative payloads by `(user_id, album_id)` with a 300-second TTL. Cache hits compare `APP20_PROMPT_VERSION` in memory before BigQuery; pipeline and web deployments must share that value. Prompt bumps invalidate immediately; same-version raw updates wait for TTL.
+* **Gatefold behavior:** direct deep links use the full album page; crate sleeve clicks use the existing client-side overlay with `pushState`/`popstate`. The quick-glance modal remains. Only turntable partials are shared; broader gatefold partial extraction and fetch-swap migration are deferred.
+* **Deferred:** Tier B long-tail retrieval, listening-history/monthly-plays chart, `?gatefold_page=1` rollout flag, modal slimming/deletion, and production backfill pending explicit sign-off.
 
 ---
 

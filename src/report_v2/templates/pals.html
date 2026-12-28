@@ -291,7 +291,7 @@
                 <div class="card-bg border border-gray-800 rounded-2xl p-4 shadow-xl flex flex-col justify-between hover:border-amber-500/40 transition group cursor-pointer relative overflow-hidden"
                      onmouseenter="onCardHover('{{ a.album_artist_name | replace("'", "\\'") }}', '{{ a.album_name | replace("'", "\\'") }}', '{{ a.album_url }}', this)"
                      onmouseleave="onCardLeave(this)"
-                     onclick='openGatefold(TOP_BORROW[{{ loop.index0 }}])'>
+                     onclick='window.location.href = "/album/{{ a.album_id }}"'>
                     <div>
                         <div class="aspect-square w-full rounded-xl overflow-hidden bg-gray-900 border border-gray-800/80 mb-3 sleeve-shadow relative">
                             <img src="{{ a.album_image_url }}" alt="{{ a.album_name }}" class="w-full h-full object-cover group-hover:scale-105 transition duration-300">
@@ -344,9 +344,10 @@
                 <div class="group relative flex flex-col cursor-pointer"
                      onmouseenter="onCardHover('{{ a.album_artist_name | replace("'", "\\'") }}', '{{ a.album_name | replace("'", "\\'") }}', '{{ a.album_url }}', this)"
                      onmouseleave="onCardLeave(this)"
-                     onclick='openGatefold(PAL_CRATE[{{ loop.index0 }}])'>
+                     onclick='window.location.href = "/album/{{ a.album_id }}"'>
                     <div class="aspect-square w-full rounded-2xl overflow-hidden bg-gray-900 border border-gray-800/80 sleeve-shadow transition duration-300 group-hover:scale-[1.03] group-hover:border-gray-700 relative">
                         <img src="{{ a.album_image_url }}" alt="{{ a.album_name }}" class="w-full h-full object-cover">
+                        <div class="absolute bottom-2 left-2 bg-black/75 backdrop-blur-md rounded-lg w-8 h-8 flex items-center justify-center border border-white/10 shadow cursor-pointer hover:bg-emerald-600 hover:text-black text-white text-xs" title="Play Full Album (SpinSleeve Turntable)" onclick="event.stopPropagation(); window.location.href = '/album/{{ a.album_id }}?play=1'">&#9654;</div>
                         {% if a.has_gatefold %}
                         <div class="absolute top-2 left-2 opacity-0 group-hover:opacity-100 transition-opacity duration-200 bg-black/75 backdrop-blur-md rounded-lg p-1.5 border border-white/10 shadow" title="12&quot; Gatefold Liner Notes Available">
                             {{ gatefold_icon | safe }}

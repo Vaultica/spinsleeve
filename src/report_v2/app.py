@@ -7,9 +7,9 @@ configures session cookies for Firebase Hosting, registers modular blueprints
 """
 import os
 import sys
-# Ensure src is in python path for pipeline_v2 imports
-sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
+# Prefer the repository src tree for pipeline_v2; report_v2 remains available for services.
 sys.path.insert(0, os.path.abspath(os.path.dirname(__file__)))
+sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 import logging
 
 from flask import Flask, session, Response, request
@@ -23,6 +23,7 @@ from routes.analytics import analytics_bp
 from routes.pals import pals_bp
 from routes.admin import admin_bp
 from routes.apple_music import apple_music_bp
+from routes.album import album_bp
 
 # Re-export service helpers, caches, and template strings for unit tests & backward compatibility
 from services.catalog import (
@@ -54,7 +55,13 @@ def _load_template(name):
     path = os.path.join(templates_dir, name)
     if os.path.exists(path):
         with open(path, "r", encoding="utf-8") as f:
-            return f.read()
+            text = f.read()
+        # Raw template constants used by tests need includes expanded.
+        for partial in ("partials/turntable.html", "partials/turntable.js"):
+            include = "{% include '" + partial + "' %}"
+            if include in text:
+                text = text.replace(include, _load_template(partial))
+        return text
     return ""
 
 BETA_EXPLORER_HTML = _load_template("explorer.html")
@@ -75,6 +82,7 @@ app.register_blueprint(analytics_bp)
 app.register_blueprint(pals_bp)
 app.register_blueprint(admin_bp)
 app.register_blueprint(apple_music_bp)
+app.register_blueprint(album_bp)
 
 
 def get_secret(secret_name, default=""):

@@ -229,6 +229,8 @@ class TestAppleMusicFrontendAndMockSync(unittest.TestCase):
                     "artist_name": "Radiohead",
                     "added_at": "2024-01-01",
                     "macro_genre": "Alternative",
+                    "derived_moods": [],
+                    "descriptive_tags": [],
                     "total_plays": 10,
                     "play_count_30d": 5
                 },
@@ -238,6 +240,8 @@ class TestAppleMusicFrontendAndMockSync(unittest.TestCase):
                     "artist_name": "Radiohead",
                     "added_at": "2026-11-22",
                     "macro_genre": "Rock",
+                    "derived_moods": [],
+                    "descriptive_tags": [],
                     "total_plays": 0,
                     "play_count_30d": 0,
                     "is_mock": True

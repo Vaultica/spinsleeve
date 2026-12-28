@@ -22,7 +22,6 @@
         .custom-scroll::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.2); border-radius: 4px; }
         @keyframes soundWave { 0%, 100% { height: 4px; } 50% { height: 16px; } }
         .wave-bar { animation: soundWave 1.2s ease-in-out infinite; }
-        @keyframes ttspin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
         .wave-bar:nth-child(2) { animation-delay: 0.2s; }
         .wave-bar:nth-child(3) { animation-delay: 0.4s; }
         .pill-active { background-color: #1DB954; color: #000; font-weight: 700; }
@@ -439,40 +438,21 @@
         <button onclick="stopPreview()" class="text-gray-400 hover:text-white p-1 text-sm font-bold">&times;</button>
     </div>
 
-    <!-- Turntable Player Bar (APP-08 Phase 1) -->
-    <div id="turntableBar" class="fixed bottom-6 left-6 z-40 bg-[#161a22]/95 border border-emerald-500/30 rounded-2xl p-4 shadow-2xl backdrop-blur-md flex flex-col gap-3 max-w-md transition-all duration-300 -translate-y-40 opacity-0 pointer-events-none">
-        <div id="ttTracklistPanel" class="hidden max-h-72 overflow-y-auto bg-black/30 border border-gray-800/80 rounded-xl p-2">
-            <p class="text-xs text-gray-500 italic text-center py-3">Loading tracklist…</p>
-        </div>
-        <div class="flex items-center gap-4">
-        <div class="relative w-[4.5rem] h-[4.5rem] shrink-0">
-            <img id="ttLabelArt" src="" class="w-[4.5rem] h-[4.5rem] rounded-full object-cover border border-gray-700" alt="">
-            <div id="ttSpindle" class="absolute inset-0 m-auto w-2.5 h-2.5 rounded-full bg-black/80 border border-gray-600"></div>
-        </div>
-        <div class="flex-1 min-w-0">
-            <p id="ttTrack" class="text-sm font-bold text-white truncate">SpinSleeve Turntable</p>
-            <p id="ttArtist" class="text-xs text-gray-400 truncate">--</p>
-            <div class="flex items-center gap-2 mt-1.5">
-                <span id="ttElapsed" class="text-[10px] font-mono text-gray-500">0:00</span>
-                <div id="ttSeekTrack" onclick="ttSeek(event)" class="flex-1 h-2 rounded-full bg-gray-700/80 cursor-pointer relative overflow-hidden">
-                    <div id="ttProgress" class="absolute inset-y-0 left-0 bg-emerald-400 rounded-full" style="width:0%"></div>
-                </div>
-                <span id="ttDuration" class="text-[10px] font-mono text-gray-500">0:00</span>
+    <!-- Soft-nav gatefold overlay (APP-20 §3.2): crate DOM never unloads; narrative fetched async -->
+    <div id="gatefoldPageOverlay" class="fixed inset-0 z-40 bg-gray-950 overflow-y-auto hidden">
+        <div class="sticky top-0 z-10 bg-gray-950/95 backdrop-blur border-b border-gray-800">
+            <div class="max-w-6xl mx-auto px-6 h-14 flex items-center justify-between">
+                <button onclick="history.back()" class="flex items-center gap-2 text-sm text-gray-400 hover:text-white transition">
+                    <span class="w-7 h-7 rounded-full bg-gray-900 border border-gray-700 flex items-center justify-center">←</span>
+                    <span>Back to Crate</span>
+                </button>
+                <span class="mono text-[10px] uppercase tracking-widest text-gray-600 hidden sm:block" style="font-family: ui-monospace, Menlo, monospace;">SpinSleeve · Archival Liner Notes</span>
             </div>
         </div>
-        <div class="flex items-center gap-1 shrink-0">
-            <button onclick="ttPrevious()" class="text-gray-400 hover:text-white p-1 text-base">⏮</button>
-            <button id="ttPlayBtn" onclick="ttTogglePlay()" class="w-11 h-11 rounded-full bg-[#1DB954] hover:bg-[#1ed760] text-black flex items-center justify-center text-sm shadow"><span id="ttPlayIcon">▶</span></button>
-            <button onclick="ttNext()" class="text-gray-400 hover:text-white p-1 text-base">⏭</button>
-            <div class="relative">
-                <button onclick="ttDevicesMenu()" title="Play on another device" class="text-gray-400 hover:text-white p-1 text-base">🔊</button>
-                <div id="ttDeviceMenu" class="absolute bottom-9 right-0 w-56 bg-[#161a22] border border-gray-700 rounded-xl shadow-2xl py-1 hidden z-50 max-h-64 overflow-y-auto"></div>
-            </div>
-            <button onclick="ttToggleTracklist()" title="Show tracklist" class="text-gray-400 hover:text-white p-1 text-base">≣</button>
-            <button onclick="ttHideBar()" class="text-gray-500 hover:text-white p-1 text-sm font-bold ml-1">&times;</button>
-        </div>
-        </div>
+        <div id="gatefoldPageContent" class="max-w-6xl mx-auto px-6 py-8"></div>
     </div>
+
+    {% include 'partials/turntable.html' %}
 
     {% if is_beta %}
     <!-- Apple Music Sync Toast (APP-02b) -->
@@ -1116,12 +1096,12 @@
                 <div class="group relative flex flex-col cursor-pointer"
                      onmouseenter="onCardHover('${a.album_artist_name.replace(/'/g, "\\'")}', '${a.album_name.replace(/'/g, "\\'")}', '${a.album_url}', this)"
                      onmouseleave="onCardLeave(this)"
-                     onclick='openGatefold(filteredAlbums[${index}])'>
+                     onclick='openAlbumPage(filteredAlbums[${index}])'>
                     <div class="aspect-square w-full rounded-2xl overflow-hidden bg-gray-900 border border-gray-800/80 sleeve-shadow transition duration-300 group-hover:scale-[1.03] group-hover:border-gray-700 relative">
                         <img src="${a.album_image_url}" alt="${a.album_name}" class="w-full h-full object-cover">
                         ${getSpinBadge('crate', index)}
                         ${a.has_gatefold ? `
-                            <div class="absolute top-2 left-2 opacity-0 group-hover:opacity-100 transition-opacity duration-200 bg-black/75 backdrop-blur-md rounded-lg p-1.5 border border-white/10 shadow" title="12\" Gatefold Liner Notes Available">
+                            <div class="absolute top-2 left-2 bg-black/75 backdrop-blur-md rounded-lg p-1.5 border border-white/10 shadow cursor-pointer hover:bg-black/95" title="Quick-glance Liner Notes (modal)" onclick="event.stopPropagation(); openGatefold(filteredAlbums[${index}])">
                                 {{ gatefold_icon | safe }}
                             </div>
                         ` : ''}
@@ -1252,6 +1232,218 @@
                 runRecommender();
             }
         }
+
+        // ===================== Soft-nav Gatefold Overlay (APP-20 §3.2) =====================
+        const esc = s => String(s || '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+        const GF_PREFIX = window.location.pathname.startsWith('/beta') ? '/beta' : '';
+
+        function gfNarrativeHTML(n) {
+            if (!n) return '';
+            let h = '';
+            if (n.pull_quote) {
+                h += `<blockquote class="border-l-2 border-emerald-500/60 pl-3 my-3">
+                        <p class="italic text-base text-gray-200 leading-snug">“${esc(n.pull_quote)}”</p>
+                        ${n.pull_quote_source ? `<cite class="mono text-[10px] text-gray-500 mt-1 block" style="font-family:ui-monospace,Menlo,monospace;font-style:normal;">— ${esc(n.pull_quote_source)}</cite>` : ''}
+                      </blockquote>`;
+            }
+            if (n.background) h += `<h5 class="mono text-[10px] uppercase tracking-wider text-emerald-400/80 font-bold mb-1 mt-4" style="font-family:ui-monospace,Menlo,monospace;">The Story</h5><p class="text-xs text-gray-300">${esc(n.background)}</p>`;
+            if (n.sound_and_style) h += `<h5 class="mono text-[10px] uppercase tracking-wider text-emerald-400/80 font-bold mb-1 mt-4" style="font-family:ui-monospace,Menlo,monospace;">The Sound</h5><p class="text-xs text-gray-300">${esc(n.sound_and_style)}</p>`;
+            if (Array.isArray(n.critical_reception) && n.critical_reception.length) {
+                h += `<section class="bg-gray-800/40 rounded-lg border border-gray-800 p-4 mt-4">
+                        <h4 class="text-[10px] uppercase tracking-wider text-gray-400 font-bold mb-2" style="font-family:ui-monospace,Menlo,monospace;">Critical Reception</h4>
+                        <ul class="space-y-1.5">` +
+                    n.critical_reception.map(r => `<li class="flex items-start gap-2 text-[11px] text-gray-400"><span class="text-emerald-400 mt-0.5">▸</span><span class="flex-1">“${esc(r.quote)}”${r.score ? ` <span class="mono text-gray-500" style="font-family:inherit;">(${esc(r.score)})</span>` : ''} <a href="${esc(r.url)}" target="_blank" rel="noopener" class="mono text-[10px] text-gray-600 hover:text-emerald-400" style="font-family:ui-monospace,Menlo,monospace;">— ${esc(r.publication)} ↗</a></span></li>`).join('') +
+                    `</ul>${n.legacy ? `<p class="italic text-[11px] text-gray-500 mt-3">${esc(n.legacy)}</p>` : ''}</section>`;
+            }
+            return h;
+        }
+
+        function gfSemanticTagsHTML(a) {
+            const chips = [];
+            if (a.macro_genre && a.macro_genre !== 'Other / Unclassified' && a.macro_genre !== 'Unknown') {
+                chips.push(`<span class="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 inline-flex items-center gap-1"><span class="opacity-75">🏷️</span> ${esc(a.macro_genre)}</span>`);
+            }
+            if (Array.isArray(a.derived_moods)) a.derived_moods.forEach(mood => chips.push(`<span class="px-2 py-0.5 rounded text-[10px] font-mono font-medium bg-purple-500/15 text-purple-300 border border-purple-500/30 inline-flex items-center gap-1"><span class="opacity-75">🌙</span> ${esc(mood)}</span>`));
+            if (Array.isArray(a.descriptive_tags)) a.descriptive_tags.forEach(tag => chips.push(`<span class="px-2 py-0.5 rounded text-[10px] font-mono font-medium bg-amber-500/15 text-amber-300 border border-amber-500/30 inline-flex items-center gap-1"><span class="opacity-75">✨</span> ${esc(tag)}</span>`));
+            return chips.length ? `<div class="flex flex-wrap items-center gap-1.5 mt-3">${chips.join('')}</div>` : '';
+        }
+
+        function gfScoreChips(a) {
+            const term = encodeURIComponent(`${a.album_artist_name} ${a.album_name}`);
+            const chipDefs = [
+                ['Metacritic', a.metacritic_score, `https://www.metacritic.com/search/${term}?category=13`],
+                ['Pitchfork', a.pitchfork_score, `https://pitchfork.com/search/?query=${term}`],
+                ['AllMusic', a.allmusic_score, `https://www.allmusic.com/search/albums/${term}`],
+                ['Guardian', a.guardian_score, `https://www.theguardian.com/search?q=${term}+album+review`],
+                ['Discogs', a.discogs_rating ? `${Number(a.discogs_rating).toFixed(1)}/5` : null, a.discogs_url || `https://www.discogs.com/search/?q=${term}`],
+            ];
+            const chips = chipDefs.filter(([label, val]) => val)
+                                  .map(([label, val, url]) => `<a href="${esc(url)}" target="_blank" rel="noopener" class="mono text-[10px] px-2 py-0.5 rounded bg-gray-800 text-gray-300 border border-gray-700 hover:text-emerald-400 hover:border-emerald-500/40 transition" style="font-family:ui-monospace,Menlo,monospace;">${label} ${esc(val)} ↗</a>`);
+            if (!chips.length) return '';
+            return `<div class="flex flex-wrap gap-2 mt-4">` + chips.join('') + `</div>`;
+        }
+
+        async function gfTogglePreview(btn, album) {
+            const trackEl = document.getElementById('gfPreviewTrack');
+            const key = `${a_key(album.artist || album.album_artist_name)}::${a_key(album.album_name)}`;
+            if (btn.dataset.playing === '1') { stopPreview(); btn.dataset.playing = '0'; btn.innerText = '▶'; return; }
+            btn.innerText = '…';
+            let data = previewUrlCache.get(key);
+            if (!data) {
+                try {
+                    const artist = encodeURIComponent(album.album_artist_name);
+                    const albumName = encodeURIComponent(album.album_name);
+                    const res = await fetch(`${GF_PREFIX}/api/preview?artist=${artist}&album=${albumName}`);
+                    data = await res.json();
+                    previewUrlCache.set(key, data);
+                } catch (e) { btn.innerText = '▶'; return; }
+            }
+            if (data && data.preview_url) {
+                activeAudio.src = data.preview_url;
+                currentHoverKey = key;  // so stopPreview/hover logic stays coherent
+                activeAudio.play().then(() => {
+                    btn.dataset.playing = '1'; btn.innerText = '❚❚';
+                    trackEl.innerText = data.track_name || 'Preview Snippet';
+                }).catch(() => { btn.innerText = '▶'; });
+            } else { btn.innerText = '▶'; }
+        }
+        function a_key(s) { return String(s || '').toLowerCase(); }
+        function a_artist() { return currentGatefoldAlbum ? (currentGatefoldAlbum.album_artist_name || '') : ''; }
+
+        function gfPlayTrackSnippet(previewUrl, trackName, artistName) {
+            const trackEl = document.getElementById('gfPreviewTrack');
+            if (previewUrl) { activeAudio.src = previewUrl; currentHoverKey = `preview::${trackName}`; activeAudio.play().then(() => { if (trackEl) trackEl.innerText = trackName; }).catch(() => {}); return; }
+            fetch(`${GF_PREFIX}/api/preview?artist=${encodeURIComponent(artistName)}&album=${encodeURIComponent(trackName)}`)
+                .then(r => r.json())
+                .then(data => {
+                    if (data.status === 'success' && data.preview_url) { activeAudio.src = data.preview_url; currentHoverKey = `preview::${trackName}`; activeAudio.play().then(() => { if (trackEl) trackEl.innerText = trackName; }).catch(() => {}); }
+                    else if (data.apple_music_url) { window.open(data.apple_music_url, '_blank'); }
+                })
+                .catch(() => {});
+        }
+
+        function gfPersonnelHTML(a) {
+            const p = a.personnel || [];
+            if (!p.length) return '';
+            return `<section class="mt-6"><h4 class="text-[10px] uppercase tracking-wider text-gray-400 font-bold mb-2" style="font-family:ui-monospace,Menlo,monospace;">Production &amp; Personnel Credits</h4>
+                    <p class="text-[11px] text-gray-400">${p.map(x => `• ${esc(x)}`).join('<br>')}</p></section>`;
+        }
+
+        async function gfTracklistHTML(albumId) {
+            try {
+                const data = await fetch(`${GF_PREFIX}/api/album/${albumId}/tracks`).then(r => r.json());
+                if (data.status !== 'success' || !data.sides) return '';
+                let h = `<section class="mt-6"><h4 class="text-[10px] uppercase tracking-wider text-gray-400 font-bold mb-2" style="font-family:ui-monospace,Menlo,monospace;">12" Gatefold Tracklisting &amp; Side Splits</h4><div class="grid grid-cols-1 sm:grid-cols-2 gap-4">`;
+                for (const [side, tracks] of Object.entries(data.sides)) {
+                    if (!tracks || !tracks.length) continue;
+                    h += `<div class="bg-gray-900/60 border border-gray-800 rounded-lg p-3"><p class="mono text-[10px] text-emerald-400 font-bold mb-1" style="font-family:ui-monospace,Menlo,monospace;">${side.toUpperCase()}</p>
+                          <ol class="space-y-1 text-[11px] text-gray-400">${tracks.map(t => `
+                            <li onclick="gfPlayTrackSnippet('${esc(t.preview_url || '')}', '${esc(t.name).replace(/'/g, "\\\\'")}', '${esc(a_artist()).replace(/'/g, "\\\\'")}')"
+                                class="group flex items-center justify-between gap-2 p-1 rounded hover:bg-emerald-500/10 cursor-pointer transition list-none">
+                              <span class="flex items-center gap-2 min-w-0">
+                                <span class="mono text-[10px] text-gray-500 w-4 text-right">${t.track_number}</span>
+                                <span class="truncate group-hover:text-emerald-400">${esc(t.name)}</span>
+                              </span>
+                              <span class="flex items-center gap-2 shrink-0">
+                                <span class="mono text-[10px] text-gray-500">${t.duration_str || ''}</span>
+                                <span class="text-[10px] text-emerald-400 opacity-0 group-hover:opacity-100 transition">▶</span>
+                              </span>
+                            </li>`).join('')}</ol></div>`;
+                }
+                return h + `</div></section>`;
+            } catch (e) { return ''; }
+        }
+
+        function gfOverlayHTML(a, narrativeHTML) {
+            const desc = a.album_description ? `<p class="italic text-sm text-gray-400 mt-3">${esc(a.album_description)}</p>` : '';
+            return `<div class="grid grid-cols-1 lg:grid-cols-[440px_1fr] gap-10 items-start">
+                <div class="lg:sticky lg:top-20 space-y-4"><div class="bg-gray-900 border border-gray-800 rounded-xl p-5">
+                    <div class="relative">
+                        <img src="${esc(a.album_image_url)}" alt="${esc(a.album_name)}" class="w-full rounded-lg shadow-2xl border border-gray-800">
+                        <button onclick="gfPlayFull(this, this.dataset, true)" data-album-id="${esc(a.album_id)}" data-album-name="${esc(a.album_name)}" data-artist="${esc(a.album_artist_name)}" data-cover="${esc(a.album_image_url)}" title="Play full album on SpinSleeve" aria-label="Play full album on SpinSleeve" class="absolute bottom-3 right-3 w-11 h-11 rounded-full bg-[#1DB954] hover:bg-[#1ed760] text-black flex items-center justify-center text-lg shadow-lg transition">▶</button>
+                    </div>
+                    <h1 class="text-2xl font-black text-white leading-tight mt-4">${esc(a.album_name)}</h1>
+                    <p class="text-sm font-semibold text-emerald-400 mt-0.5">${esc(a.album_artist_name)}</p>
+                    <p class="mono text-[10px] text-gray-500 mt-1" style="font-family:ui-monospace,Menlo,monospace;">${esc([a.album_label || a.label, a.release_year].filter(Boolean).join(' · '))}</p>
+                    ${gfSemanticTagsHTML(a)}
+                    <div class="mt-4 p-3 rounded-2xl bg-black/40 border border-gray-800 flex flex-col gap-2">
+                      <div class="flex items-center gap-3">
+                        <button onclick="gfTogglePreview(this, currentGatefoldAlbum)" class="w-10 h-10 rounded-full bg-emerald-500 hover:bg-emerald-400 text-black flex items-center justify-center text-sm shrink-0">▶</button>
+                        <div class="flex-1 min-w-0">
+                          <p id="gfPreviewTrack" class="text-xs font-bold text-white truncate">30-Second Audio Preview</p>
+                          <p class="text-[10px] text-gray-400">iTunes Audio Snippet</p>
+                        </div>
+                      </div>
+                    </div>
+                    ${gfScoreChips(a)}
+                    <div class="flex flex-col gap-2 mt-4">
+                        <a href="${esc(a.album_url)}" target="_blank" rel="noopener" class="w-full py-2.5 rounded-xl bg-[#1DB954] hover:bg-[#1ed760] text-black font-extrabold text-xs flex items-center justify-center gap-2 transition shadow">
+                            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="currentColor"><path d="M12 0C5.373 0 0 5.373 0 12s5.373 12 12 12 12-5.373 12-12S18.627 0 12 0zm5.498 17.306c-.218.358-.684.472-1.042.254-2.855-1.745-6.449-2.14-10.684-1.173-.41.093-.816-.164-.91-.573-.093-.41.164-.817.573-.91 4.636-1.06 8.607-.611 11.81 1.35.358.218.472.684.253 1.052zm1.467-3.26c-.275.448-.865.59-1.313.315-3.268-2.008-8.25-2.59-12.115-1.416-.503.153-1.034-.136-1.187-.64-.153-.504.136-1.035.64-1.188 4.414-1.34 9.907-.69 13.66 1.616.448.275.59.865.315 1.313zm.126-3.41c-3.918-2.327-10.37-2.542-14.103-1.408-.6.183-1.238-.157-1.421-.758-.182-.601.157-1.239.758-1.421 4.29-1.303 11.41-1.053 15.908 1.616.539.32.716 1.02.396 1.56-.32.539-1.02.716-1.56.396z"/></svg>
+                            <span>Play on Spotify</span>
+                        </a>
+                        <a href="https://music.apple.com/search?term=${encodeURIComponent(a.album_artist_name + ' ' + a.album_name)}" target="_blank" rel="noopener" class="w-full py-2.5 rounded-xl bg-[#fc3c44]/15 hover:bg-[#fc3c44]/25 text-[#fc3c44] border border-[#fc3c44]/30 font-bold text-xs flex items-center justify-center gap-2 transition shadow">
+                            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="currentColor"><path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z"/></svg>
+                            <span>Open in Apple Music</span>
+                        </a>
+                    </div>
+                </div></div>
+                <div class="text-xs leading-relaxed">
+                    <section>
+                        <h4 class="text-[10px] uppercase tracking-wider text-gray-400 font-bold mb-2" style="font-family:ui-monospace,Menlo,monospace;">Album Narrative &amp; Critical Reception</h4>
+                        <div id="gfNarrative">${narrativeHTML}${narrativeHTML ? '' : desc}</div>
+                    </section>
+                    <div id="gfTracklist"></div>
+                    ${gfPersonnelHTML(a)}
+                    ${(a.wikipedia_url || a.discogs_url) ? `<section class="pt-2 mt-6 border-t border-gray-800/60"><p class="mono text-[9px] text-gray-600 mt-2" style="font-family:ui-monospace,Menlo,monospace;">Compiled from ${a.wikipedia_url ? `<a href="${esc(a.wikipedia_url)}" target="_blank" rel="noopener" class="underline decoration-dotted hover:text-emerald-400">Wikipedia</a> · ` : ''}${a.discogs_url ? `<a href="${esc(a.discogs_url)}" target="_blank" rel="noopener" class="underline decoration-dotted hover:text-emerald-400">Discogs</a>` : ''}</p></section>` : ''}
+                </div>
+            </div>`;
+        }
+
+        async function gfPlayFull(btn, d, iconOnly = false) {
+            btn.innerText = '…';
+            // Reuse the crate's SpinSleeve player: SDK device in this tab + turntable bar
+            const ok = await spinAlbum(d.albumId, d.albumName, d.artist, d.cover);
+            if (ok) { stopPreview(); btn.innerText = iconOnly ? '❚❚' : '❚❚ Spinning…'; }
+            else { btn.innerText = iconOnly ? '▶' : '▶ Play Full Album'; showToastHint(); }
+        }
+
+        let currentGatefoldAlbum = null;
+
+        async function openAlbumPage(album) {
+            currentGatefoldAlbum = album;
+            const overlay = document.getElementById('gatefoldPageOverlay');
+            const content = document.getElementById('gatefoldPageContent');
+            isModalOpen = true;  // suppress hover-preview while reading
+            content.innerHTML = `<p class="mono text-[10px] text-gray-500" style="font-family:ui-monospace,Menlo,monospace;">opening gatefold…</p>`;
+            overlay.classList.remove('hidden');
+            document.body.style.overflow = 'hidden';
+            history.pushState({ gatefold: album.album_id }, '', `${GF_PREFIX}/album/${album.album_id}`);
+
+            // narrative (small clustered query) + tracklist; crate data covers the rest
+            const [nres, tracksHTML] = await Promise.all([
+                fetch(`${GF_PREFIX}/api/album/${album.album_id}/narrative`).then(r => r.json()).catch(() => null),
+                gfTracklistHTML(album.album_id),
+            ]);
+            content.innerHTML = gfOverlayHTML(album, gfNarrativeHTML(nres && nres.narrative));
+            document.getElementById('gfTracklist').innerHTML = tracksHTML;
+        }
+
+        function closeAlbumPage() {
+            stopPreview();
+            document.getElementById('gatefoldPageOverlay').classList.add('hidden');
+            document.getElementById('gatefoldPageContent').innerHTML = '';
+            document.body.style.overflow = '';
+            isModalOpen = false;
+        }
+
+        window.addEventListener('popstate', (e) => {
+            // back/forward out of the overlay: restore the untouched crate underneath
+            if (!document.getElementById('gatefoldPageOverlay').classList.contains('hidden')) closeAlbumPage();
+        });
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape' && !document.getElementById('gatefoldPageOverlay').classList.contains('hidden')) history.back();
+        });
+        // ===================== End Soft-nav Gatefold =====================
 
         async function openGatefold(album) {
             isModalOpen = true;
@@ -1982,7 +2174,7 @@
                     <div class="card-bg border border-gray-800 rounded-3xl p-5 shadow-xl flex flex-col justify-between hover:border-gray-700 transition relative overflow-hidden group cursor-pointer"
                          onmouseenter="onCardHover('${a.album_artist_name.replace(/'/g, "\\'")}', '${a.album_name.replace(/'/g, "\\'")}', '${a.album_url}', this)"
                          onmouseleave="onCardLeave(this)"
-                         onclick='openGatefold(currentSpotlightAlbums[${i}])'>
+                         onclick='openAlbumPage(currentSpotlightAlbums[${i}])'>
                         <div class="absolute inset-0 bg-gradient-to-b ${badge.color} opacity-40 pointer-events-none"></div>
 
                         <div class="flex items-center justify-between mb-4 relative z-10">
@@ -1990,7 +2182,7 @@
                                 <span>${badge.icon}</span> ${badge.label}
                             </span>
                             ${a.has_gatefold ? `
-                                <div class="bg-black/60 rounded-lg p-1.5 border border-white/10" title="12\" Gatefold Liner Notes Available">
+                                <div class="bg-black/60 rounded-lg p-1.5 border border-white/10 cursor-pointer hover:bg-black/90" title="Quick-glance Liner Notes (modal)" onclick="event.stopPropagation(); openGatefold(currentSpotlightAlbums[${i}])">
                                     {{ gatefold_icon | safe }}
                                 </div>
                             ` : ''}
@@ -2056,7 +2248,7 @@
                 <div class="group relative flex flex-col cursor-pointer"
                      onmouseenter="onCardHover('${a.album_artist_name.replace(/'/g, "\\'")}', '${a.album_name.replace(/'/g, "\\'")}', '${a.album_url}', this)"
                      onmouseleave="onCardLeave(this)"
-                     onclick='openGatefold(currentCandidateAlbums[${index}])'>
+                     onclick='openAlbumPage(visibleAlbums[${index}])'>
                     <div class="aspect-square w-full rounded-2xl overflow-hidden bg-gray-900 border border-gray-800/80 sleeve-shadow transition duration-300 group-hover:scale-[1.03] group-hover:border-gray-700 relative">
                         <img src="${a.album_image_url}" alt="${a.album_name}" class="w-full h-full object-cover">
                         ${getSpinBadge('vibe', index)}
@@ -2749,154 +2941,7 @@
         }
         {% endif %}
 
-        // ===================== Turntable Player (APP-08 Phase 1) =====================
-        const TT = {
-            player: null, deviceId: null, ready: false, premium: false,
-            currentUri: '', lastState: null, albumId: '', trackUris: [],
-            activeDeviceId: null, stateTimer: null
-        };
-        const TT_PREFIX = window.location.pathname.startsWith('/beta') ? '/beta' : '';
-
-        window.onSpotifyWebPlaybackSDKReady = () => {
-            fetch(`${TT_PREFIX}/api/turntable/token`).then(r => (r.ok ? r.json() : null)).then(data => {
-                if (!data || !data.access_token) return; // stay preview-only
-                const player = new Spotify.Player({
-                    name: 'SpinSleeve Turntable',
-                    volume: 0.8,
-                    getOAuthToken: cb => {
-                        fetch(`${TT_PREFIX}/api/turntable/token`).then(r => r.json()).then(d => d.access_token && cb(d.access_token));
-                    }
-                });
-                TT.player = player;
-                player.addListener('ready', ({ device_id }) => {
-                    TT.deviceId = device_id; TT.ready = true;
-                });
-                player.addListener('initialization_error', ({ message }) => console.warn('TT init:', message));
-                player.addListener('authentication_error', ({ message }) => console.warn('TT auth:', message));
-                player.addListener('player_state_changed', state => {
-                    if (!state) return;
-                    TT.lastState = state;
-                    updateTurntableUI(state);
-                    ttHighlightPlaying(state.track_window.current_track && state.track_window.current_track.uri);
-                });
-                player.connect();
-            });
-        };
-        (function loadTTsdk() {
-            const s = document.createElement('script');
-            s.src = 'https://sdk.scdn.co/spotify-player.js'; s.async = true;
-            document.body.appendChild(s);
-        })();
-
-        function fmtSecs(ms) {
-            const m = Math.floor(ms / 60000), sec = Math.floor((ms % 60000) / 1000);
-            return `${m}:${String(sec).padStart(2, '0')}`;
-        }
-
-        function updateTurntableUI(state) {
-            const bar = document.getElementById('turntableBar');
-            bar.classList.remove('-translate-y-40', 'opacity-0', 'pointer-events-none');
-            const track = state.track_window.current_track;
-            document.getElementById('ttTrack').innerText = track.name;
-            document.getElementById('ttArtist').innerText = track.artists.map(a => a.name).join(', ');
-            const art = document.getElementById('ttLabelArt');
-            art.src = (track.album.images[track.album.images.length - 1] || {}).url || '';
-            art.style.animation = state.paused ? 'none' : 'ttspin 1.8s linear infinite';
-            document.getElementById('ttDuration').innerText = fmtSecs(state.duration);
-            document.getElementById('ttElapsed').innerText = fmtSecs(state.position);
-            document.getElementById('ttProgress').style.width = `${state.duration ? (state.position / state.duration) * 100 : 0}%`;
-            document.getElementById('ttPlayIcon').innerText = state.paused ? '▶' : '❚❚';
-        }
-
-        async function spinAlbum(albumId, albumName, artistName, coverUrl) {
-            if (!TT.ready || !TT.deviceId) return false;
-            TT.albumId = albumId;
-            TT.trackUris = [];
-            document.getElementById('ttTracklistPanel').classList.add('hidden');
-            const res = await fetch(`${TT_PREFIX}/api/turntable/play`, {
-                method: 'POST', headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ album_id: albumId, device_id: TT.activeDeviceId || TT.deviceId })
-            });
-            if (!res.ok) return false;
-            stopPreview(); // turntable wins: kill any 30s snippet before it starts
-            // Optimistic fill; player_state_changed confirms shortly after
-            const bar = document.getElementById('turntableBar');
-            bar.classList.remove('-translate-y-40', 'opacity-0', 'pointer-events-none');
-            document.getElementById('ttTrack').innerText = albumName || 'Spinning…';
-            document.getElementById('ttArtist').innerText = artistName || '';
-            if (coverUrl) document.getElementById('ttLabelArt').src = coverUrl;
-            return true;
-        }
-
-        async function ttToggleTracklist() {
-            const panel = document.getElementById('ttTracklistPanel');
-            if (!panel.classList.contains('hidden')) { panel.classList.add('hidden'); return; }
-            panel.classList.remove('hidden');
-            if (!TT.albumId) { panel.innerHTML = '<p class="text-xs text-gray-500 italic text-center py-3">No album spinning.</p>'; return; }
-            panel.innerHTML = '<p class="text-xs text-gray-500 italic text-center py-3">Loading tracklist…</p>';
-            try {
-                const res = await fetch(`${TT_PREFIX}/api/album/${TT.albumId}/tracks`);
-                const data = await res.json();
-                if (data.status !== 'success' || !data.sides) throw new Error('no tracklist');
-                ttRenderTracklist(data.sides);
-            } catch (e) {
-                panel.innerHTML = '<p class="text-xs text-gray-500 italic text-center py-3">Tracklisting unavailable.</p>';
-            }
-        }
-
-        function ttRenderTracklist(sides) {
-            const panel = document.getElementById('ttTracklistPanel');
-            panel.innerHTML = '';
-            TT.trackUris = [];
-            for (const tracks of Object.values(sides)) {
-                tracks.forEach(t => {
-                    const idx = TT.trackUris.length;
-                    TT.trackUris.push(t.uri);
-                    const row = document.createElement('div');
-                    row.className = 'tt-tl-row group flex items-center justify-between p-1.5 rounded-lg hover:bg-emerald-500/10 cursor-pointer transition';
-                    row.onclick = () => ttPlayTrack(idx, t.name);
-                    const left = document.createElement('div');
-                    left.className = 'flex items-center gap-2.5 min-w-0 pr-2';
-                    const num = document.createElement('span');
-                    num.className = 'text-[10px] font-mono text-gray-500 w-4 text-right';
-                    num.textContent = t.track_number;
-                    const name = document.createElement('span');
-                    name.className = 'text-xs font-medium text-gray-200 group-hover:text-emerald-400 truncate';
-                    name.textContent = t.name;
-                    left.append(num, name);
-                    const dur = document.createElement('span');
-                    dur.className = 'text-[10px] font-mono text-gray-500 shrink-0';
-                    dur.textContent = t.duration_str || '';
-                    row.append(left, dur);
-                    panel.appendChild(row);
-                });
-            }
-            ttHighlightPlaying(TT.lastState && TT.lastState.track_window.current_track && TT.lastState.track_window.current_track.uri);
-        }
-
-        async function ttPlayTrack(idx, name) {
-            const uri = TT.trackUris[idx];
-            if (!uri || !TT.albumId || !TT.deviceId) return;
-            const res = await fetch(`${TT_PREFIX}/api/turntable/play`, {
-                method: 'POST', headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ album_id: TT.albumId, device_id: TT.activeDeviceId || TT.deviceId, track_uri: uri })
-            });
-            if (!res.ok) return;
-            // Optimistic; state confirmation comes from the SDK (this tab) or ttPollState (remote device)
-            document.getElementById('ttTrack').innerText = name;
-            ttHighlightPlaying(uri);
-            setTimeout(ttPollState, 1500);
-        }
-
-        function ttHighlightPlaying(uri) {
-            if (!uri) return;
-            document.querySelectorAll('.tt-tl-row').forEach(row => row.classList.remove('bg-emerald-500/15', 'text-emerald-400'));
-            const idx = TT.trackUris.indexOf(uri);
-            if (idx >= 0) {
-                const row = document.querySelectorAll('.tt-tl-row')[idx];
-                if (row) row.classList.add('bg-emerald-500/15');
-            }
-        }
+        {% include 'partials/turntable.js' %}
 
         function spinCurrentModalAlbum() {
             const album = currentModalAlbum;
@@ -2937,27 +2982,6 @@
             setTimeout(hidePreviewToast, 4000);
         }
 
-        function ttRemoteTransport(action) {
-            // Remote Connect device: the Web Playback SDK only controls its own device
-            return fetch(`${TT_PREFIX}/api/turntable/transport`, {
-                method: 'POST', headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ action, device_id: TT.activeDeviceId })
-            }).then(() => setTimeout(ttPollState, 800));
-        }
-        function ttTogglePlay() {
-            if (TT.activeDeviceId) return ttRemoteTransport('toggle');
-            if (TT.player) TT.player.togglePlay();
-        }
-        function ttNext() {
-            if (TT.activeDeviceId) return ttRemoteTransport('next');
-            if (TT.player) TT.player.nextTrack();
-        }
-        function ttPrevious() {
-            if (TT.activeDeviceId) return ttRemoteTransport('previous');
-            if (TT.player) TT.player.previousTrack();
-        }
-        function ttActive() { return Boolean(TT.lastState && !TT.lastState.paused); }
-
         function getSpinBadge(listName, index) {
             return `<button onclick="event.stopPropagation(); spinFromCard('${listName}', ${index})" title="Spin Record on the Turntable"
                         class="absolute bottom-2 left-2 opacity-0 group-hover:opacity-100 transition-opacity duration-200 w-8 h-8 rounded-full bg-emerald-500 hover:bg-emerald-400 text-black flex items-center justify-center shadow-lg z-10 font-bold text-xs">▶</button>`;
@@ -2973,96 +2997,6 @@
             spinAlbum(a.album_id, a.album_name, a.album_artist_name, a.album_image_url).then(ok => {
                 if (!ok) showToastHint();
             });
-        }
-
-        document.addEventListener('click', e => {
-            if (!e.target.closest('#ttDeviceMenu') && !e.target.closest('[onclick="ttDevicesMenu()"]'))
-                document.getElementById('ttDeviceMenu').classList.add('hidden');
-        });
-
-        async function ttDevicesMenu() {
-            const menu = document.getElementById('ttDeviceMenu');
-            if (!menu.classList.contains('hidden')) { menu.classList.add('hidden'); return; }
-            menu.classList.remove('hidden');
-            menu.innerHTML = '<p class="px-3 py-2 text-[11px] text-gray-500">Looking for devices…</p>';
-            try {
-                const res = await fetch(`${TT_PREFIX}/api/turntable/devices`);
-                const data = await res.json();
-                if (!data.devices || !data.devices.length) {
-                    menu.innerHTML = '<p class="px-3 py-2 text-[11px] text-gray-500">No active devices — open Spotify somewhere first.</p>';
-                    return;
-                }
-                menu.innerHTML = data.devices.map(d => {
-                    // Some devices (e.g. AVRs) report their id as name — show type instead
-                    const label = (!d.name || d.name === d.id || /^[0-9a-f]{16,}/i.test(d.name)) ? `Unknown ${d.type || 'device'}` : d.name;
-                    const isThisTab = d.id === TT.deviceId;
-                    return `
-                    <button onclick="ttTransfer('${d.id}')" class="w-full text-left px-3 py-2 text-xs hover:bg-white/5 flex justify-between gap-2">
-                        <span class="truncate ${d.is_active ? 'text-emerald-400 font-bold' : 'text-gray-300'}">${label}${isThisTab ? ' (this tab)' : ''}</span>
-                        <span class="text-[10px] text-gray-500 uppercase shrink-0">${d.type}</span>
-                    </button>`;
-                }).join('');
-            } catch { menu.innerHTML = '<p class="px-3 py-2 text-[11px] text-gray-500">Could not load devices.</p>'; }
-        }
-
-        async function ttTransfer(deviceId) {
-            document.getElementById('ttDeviceMenu').classList.add('hidden');
-            await fetch(`${TT_PREFIX}/api/turntable/devices`, {
-                method: 'POST', headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ device_id: deviceId })
-            });
-            // Playback moved off the browser device; the Web Playback SDK stops reporting state,
-            // so poll /turntable/state until this tab is the active device again
-            TT.activeDeviceId = deviceId === TT.deviceId ? null : deviceId;
-            if (TT.activeDeviceId) {
-                ttPollState();
-                if (!TT.stateTimer) TT.stateTimer = setInterval(ttPollState, 5000);
-            } else {
-                clearInterval(TT.stateTimer); TT.stateTimer = null;
-            }
-        }
-
-        async function ttPollState() {
-            if (!TT.activeDeviceId) return;
-            try {
-                const res = await fetch(`${TT_PREFIX}/api/turntable/state`);
-                const s = await res.json();
-                if (!s || !s.name) return;
-                TT.remoteDurationMs = s.duration_ms;
-                document.getElementById('ttTrack').innerText = s.name;
-                document.getElementById('ttArtist').innerText = s.artist;
-                if (s.art) document.getElementById('ttLabelArt').src = s.art;
-                document.getElementById('ttProgress').style.width = `${s.duration_ms ? (s.position_ms / s.duration_ms) * 100 : 0}%`;
-                document.getElementById('ttElapsed').innerText = fmtSecs(s.position_ms);
-                document.getElementById('ttDuration').innerText = fmtSecs(s.duration_ms);
-                document.getElementById('ttPlayIcon').innerText = s.playing ? '❚❚' : '▶';
-                document.getElementById('ttLabelArt').style.animation = s.playing ? 'ttspin 1.8s linear infinite' : 'none';
-                ttHighlightPlaying(s.uri);
-            } catch {}
-        }
-
-        function ttHideBar() {
-            // Closing the bar is a stop, not a hide-behind-your-back — but only for this tab's
-            // device; remote playback (WiiM etc.) keeps going, Spotify-style
-            if (TT.player && !TT.activeDeviceId) TT.player.pause();
-            clearInterval(TT.stateTimer); TT.stateTimer = null;
-            const bar = document.getElementById('turntableBar');
-            bar.classList.add('-translate-y-40', 'opacity-0', 'pointer-events-none');
-        }
-        function ttSeek(event) {
-            const rect = event.currentTarget.getBoundingClientRect();
-            const ratio = Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width));
-            if (TT.activeDeviceId) {
-                const pos = TT.remoteDurationMs ? Math.floor(ratio * TT.remoteDurationMs) : 0;
-                if (!pos) return;
-                fetch(`${TT_PREFIX}/api/turntable/transport`, {
-                    method: 'POST', headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ action: 'seek', device_id: TT.activeDeviceId, position_ms: pos })
-                }).then(() => setTimeout(ttPollState, 800));
-                return;
-            }
-            if (!TT.player || !TT.lastState || !TT.lastState.duration) return;
-            TT.player.seek(Math.floor(ratio * TT.lastState.duration));
         }
 
         // ===================== End Turntable =====================
