@@ -113,10 +113,12 @@ def inject_globals():
         and not session.get("is_impersonating", False)
     )
     is_beta = bool(request and request.path and request.path.startswith("/beta"))
+    allow_dev_login = os.getenv("ALLOW_DEV_LOGIN") == "1"
     return {
         "app_version": APP_VERSION,
         "is_admin": is_admin,
         "is_beta": is_beta,
+        "allow_dev_login": allow_dev_login,
         "avatar_presets": AVATAR_PRESETS,
         "avatar_svgs": AVATAR_SVGS
     }

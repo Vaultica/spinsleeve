@@ -82,6 +82,7 @@
             </div>
 
             <!-- Fast Testing Switcher -->
+            {% if allow_dev_login %}
             <div class="mt-10 pt-6 border-t border-gray-800/80 max-w-md mx-auto">
                 <p class="text-[10px] font-mono uppercase text-gray-500 mb-2.5 font-bold tracking-wider">🛠️ Local Testing Helpers</p>
                 <div class="flex flex-wrap items-center justify-center gap-2">
@@ -96,6 +97,7 @@
                     {% endif %}
                 </div>
             </div>
+            {% endif %}
         </div>
     </section>
 
