@@ -6,7 +6,9 @@ session security decorators (@login_required, @admin_required), logout,
 and zero-lockout admin impersonation / revert actions.
 """
 import datetime
+import hmac
 import logging
+import os
 from functools import wraps
 from flask import Blueprint, render_template, request, redirect, session
 import spotipy
@@ -50,12 +52,9 @@ def login():
 @auth_bp.route("/dev-login")
 @auth_bp.route("/beta/dev-login")
 def dev_login():
-    """Local development login helper to bypass Spotify OAuth when running locally."""
-    host = request.headers.get("X-Forwarded-Host") or request.host or ""
-    is_local = any(h in host for h in ("localhost", "127.0.0.1", "0.0.0.0"))
-    key = request.args.get("key", "").strip()
-    if not is_local and (not ADMIN_RESCUE_KEY or key != ADMIN_RESCUE_KEY):
-        return "Dev login is restricted to local environments. Use /admin/rescue?key=... on production.", 403
+    """Local development login helper to bypass Spotify OAuth when explicitly enabled."""
+    if os.getenv("ALLOW_DEV_LOGIN") != "1":
+        return "Dev login is disabled.", 403
 
     user = request.args.get("user", "sergebou")
     session["user_id"] = user
@@ -73,7 +72,7 @@ def dev_login():
 def admin_rescue():
     """Emergency admin rescue endpoint to recover admin session using a secure rescue key."""
     key = request.args.get("key", "").strip()
-    if not ADMIN_RESCUE_KEY or key != ADMIN_RESCUE_KEY:
+    if not ADMIN_RESCUE_KEY or not hmac.compare_digest(key, ADMIN_RESCUE_KEY):
         return "Invalid or missing emergency admin rescue key.", 403
 
     session["user_id"] = "sergebou"
@@ -124,7 +123,7 @@ def callback():
         images = user_info.get("images") or []
         avatar_url = images[0].get("url") if images else ""
 
-        logger.info("Spotify OAuth authenticated user: id=%s, name=%s, email=%s", spotify_id, display_name, email)
+        logger.info("Spotify OAuth authenticated user: id=%s, name=%s", spotify_id, display_name)
 
         ds_client = get_datastore_client()
         key = ds_client.key("User", spotify_id)
@@ -210,10 +209,11 @@ def callback():
                     </div>
                 </body>
             """), 403
-        return f"Authentication error: {se}", 500
+        logger.warning("Spotify API error during OAuth callback: status=%s", se.http_status)
+        return "Authentication error. Please try again.", 500
     except Exception as e:
         logger.exception("Error in Spotify OAuth callback: %s", e)
-        return f"Authentication error: {e}", 500
+        return "Authentication error. Please try again.", 500
 
 
 @auth_bp.route("/logout")

@@ -84,8 +84,8 @@ gcloud secrets create ADMIN_RESCUE_KEY --replication-policy="automatic"
 echo -n "YOUR_SPOTIFY_CLIENT_ID" | gcloud secrets versions add SPOTIPY_CLIENT_ID --data-file=-
 echo -n "YOUR_SPOTIFY_CLIENT_SECRET" | gcloud secrets versions add SPOTIPY_CLIENT_SECRET --data-file=-
 echo -n "YOUR_SPOTIFY_REFRESH_TOKEN" | gcloud secrets versions add SPOTIPY_REFRESH_TOKEN --data-file=-
-echo -n "spinsleeve-beta-secure-session-key-2026" | gcloud secrets versions add FLASK_SECRET_KEY --data-file=-
-echo -n "spin2026" | gcloud secrets versions add ADMIN_RESCUE_KEY --data-file=-
+echo -n "YOUR_STRONG_RANDOM_FLASK_SECRET" | gcloud secrets versions add FLASK_SECRET_KEY --data-file=-  # e.g. openssl rand -hex 32
+echo -n "YOUR_STRONG_RANDOM_ADMIN_RESCUE_KEY" | gcloud secrets versions add ADMIN_RESCUE_KEY --data-file=-  # e.g. openssl rand -hex 32
 ```
 
 ---
