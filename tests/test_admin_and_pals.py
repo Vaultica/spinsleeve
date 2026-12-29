@@ -181,25 +181,38 @@ class TestAdminAndPalsFeatures(unittest.TestCase):
         self.assertIn("toggleUserPalsOptIn", rendered)
 
     def test_admin_rescue_key_and_auto_revert(self):
-        """Verify /admin/rescue security gate and logout auto-revert logic."""
+        """Verify /admin/rescue security gate, /dev-login guard, and logout auto-revert logic."""
         sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "src", "report_v2")))
         from app import app
-        from app_config import ADMIN_RESCUE_KEY
+        from unittest.mock import patch
 
+        test_key = "test-rescue-key-only"
         with app.test_client() as client:
-            # 1. Invalid rescue key -> 403
-            resp = client.get("/admin/rescue?key=wrongkey")
-            self.assertEqual(resp.status_code, 403)
+            # 0. /dev-login is disabled unless ALLOW_DEV_LOGIN=1 (even with spoofed X-Forwarded-Host)
+            with patch.dict(os.environ, {}, clear=False):
+                os.environ.pop("ALLOW_DEV_LOGIN", None)
+                resp = client.get("/dev-login", headers={"X-Forwarded-Host": "localhost"})
+                self.assertEqual(resp.status_code, 403)
 
-            # 2. Valid rescue key -> sets sergebou admin session and redirects
-            resp = client.get(f"/admin/rescue?key={ADMIN_RESCUE_KEY}")
-            self.assertEqual(resp.status_code, 302)
-            with client.session_transaction() as sess:
-                self.assertEqual(sess.get("user_id"), "sergebou")
-                self.assertEqual(sess.get("role"), "admin")
-                self.assertFalse(sess.get("is_impersonating"))
+            # 1. Empty/unset ADMIN_RESCUE_KEY fails closed -> 403
+            with patch("routes.auth.ADMIN_RESCUE_KEY", ""):
+                resp = client.get("/admin/rescue?key=")
+                self.assertEqual(resp.status_code, 403)
 
-            # 3. Impersonate another user, then hit /logout -> should auto-revert to /admin/revert
+            with patch("routes.auth.ADMIN_RESCUE_KEY", test_key):
+                # 2. Invalid rescue key -> 403
+                resp = client.get("/admin/rescue?key=wrongkey")
+                self.assertEqual(resp.status_code, 403)
+
+                # 3. Valid rescue key -> sets sergebou admin session and redirects
+                resp = client.get(f"/admin/rescue?key={test_key}")
+                self.assertEqual(resp.status_code, 302)
+                with client.session_transaction() as sess:
+                    self.assertEqual(sess.get("user_id"), "sergebou")
+                    self.assertEqual(sess.get("role"), "admin")
+                    self.assertFalse(sess.get("is_impersonating"))
+
+            # 4. Impersonate another user, then hit /logout -> should auto-revert to /admin/revert
             with client.session_transaction() as sess:
                 sess["user_id"] = "test_user"
                 sess["admin_user_id"] = "sergebou"

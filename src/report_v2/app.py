@@ -91,11 +91,17 @@ def get_secret(secret_name, default=""):
         return default
 
 
-app.secret_key = get_secret("FLASK_SECRET_KEY", "spinsleeve-beta-secure-session-key-2026")
+_flask_secret = get_secret("FLASK_SECRET_KEY")
+if not _flask_secret:
+    import secrets
+    logger.warning("FLASK_SECRET_KEY is not configured; using ephemeral secret key (sessions will reset on restart)")
+    _flask_secret = secrets.token_urlsafe(32)
+app.secret_key = _flask_secret
 app.config["SESSION_COOKIE_NAME"] = "__session"  # Required for Firebase Hosting
 app.config["SESSION_COOKIE_PATH"] = "/"
 app.config["SESSION_COOKIE_HTTPONLY"] = True
 app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
+app.config["SESSION_COOKIE_SECURE"] = os.getenv("SESSION_COOKIE_SECURE", "1") != "0"
 
 
 @app.context_processor
@@ -107,10 +113,12 @@ def inject_globals():
         and not session.get("is_impersonating", False)
     )
     is_beta = bool(request and request.path and request.path.startswith("/beta"))
+    allow_dev_login = os.getenv("ALLOW_DEV_LOGIN") == "1"
     return {
         "app_version": APP_VERSION,
         "is_admin": is_admin,
         "is_beta": is_beta,
+        "allow_dev_login": allow_dev_login,
         "avatar_presets": AVATAR_PRESETS,
         "avatar_svgs": AVATAR_SVGS
     }
@@ -136,4 +144,4 @@ threading.Thread(target=_async_warmup, daemon=True).start()
 
 if __name__ == "__main__":
     port = int(os.environ.get("PORT", 8080))
-    app.run(host="0.0.0.0", port=port, debug=True)
+    app.run(host="0.0.0.0", port=port, debug=os.getenv("FLASK_DEBUG") == "1")
