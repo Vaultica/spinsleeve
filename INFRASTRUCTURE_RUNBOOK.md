@@ -84,8 +84,75 @@ gcloud secrets create ADMIN_RESCUE_KEY --replication-policy="automatic"
 echo -n "YOUR_SPOTIFY_CLIENT_ID" | gcloud secrets versions add SPOTIPY_CLIENT_ID --data-file=-
 echo -n "YOUR_SPOTIFY_CLIENT_SECRET" | gcloud secrets versions add SPOTIPY_CLIENT_SECRET --data-file=-
 echo -n "YOUR_SPOTIFY_REFRESH_TOKEN" | gcloud secrets versions add SPOTIPY_REFRESH_TOKEN --data-file=-
-echo -n "YOUR_STRONG_RANDOM_FLASK_SECRET" | gcloud secrets versions add FLASK_SECRET_KEY --data-file=-  # e.g. openssl rand -hex 32
-echo -n "YOUR_STRONG_RANDOM_ADMIN_RESCUE_KEY" | gcloud secrets versions add ADMIN_RESCUE_KEY --data-file=-  # e.g. openssl rand -hex 32
+# FLASK_SECRET_KEY: generate and pipe directly — nobody needs to know the value.
+openssl rand -hex 32 | tr -d '\n' | gcloud secrets versions add FLASK_SECRET_KEY --data-file=-
+
+# ADMIN_RESCUE_KEY: save the value to a password manager FIRST — it is needed for
+# /admin/rescue?key=... and is not recoverable from this repo.
+ADMIN_KEY=$(openssl rand -hex 32)
+echo "Save to password manager: $ADMIN_KEY"
+echo -n "$ADMIN_KEY" | gcloud secrets versions add ADMIN_RESCUE_KEY --data-file=-
+unset ADMIN_KEY
+```
+
+**Mounting on the Cloud Run service** (required — creating the secrets alone does nothing):
+
+```bash
+# Grant the runtime service account access (one-time per secret)
+for s in FLASK_SECRET_KEY ADMIN_RESCUE_KEY; do
+  gcloud secrets add-iam-policy-binding $s \
+    --member=serviceAccount:spotify-data@secret-compass-181513.iam.gserviceaccount.com \
+    --role=roles/secretmanager.secretAccessor --project=secret-compass-181513
+done
+
+# Mount both on the service (creates a new revision)
+gcloud run services update spotify-dashboard-beta \
+  --region=europe-west2 \
+  --update-secrets=FLASK_SECRET_KEY=FLASK_SECRET_KEY:latest,ADMIN_RESCUE_KEY=ADMIN_RESCUE_KEY:latest \
+  --project=secret-compass-181513
+```
+
+Current state (verified 2026-12-30): both mounted on `spotify-dashboard-beta` —
+`FLASK_SECRET_KEY` makes sessions persist across cold starts; `ADMIN_RESCUE_KEY` was
+rotated to a random value (old weak version destroyed) and `/admin/rescue` fails closed
+(403) when the key is unset or wrong. Verify mounts with:
+
+```bash
+gcloud run services describe spotify-dashboard-beta --region=europe-west2 \
+  --project=secret-compass-181513 --format="yaml(spec.template.spec.containers[0].env)" \
+  | grep -A3 -E "FLASK_SECRET_KEY|ADMIN_RESCUE_KEY"
+```
+
+#### ⚠️ App Engine ↔ Datastore linkage — read before touching App Engine
+
+- The Datastore `(default)` database (europe-west2, created 2017) was linked to the legacy
+  App Engine app (`appEngineIntegrationMode: ENABLED`) until 2026-12-30. **Disabling that
+  App Engine app also disabled the database**, breaking production login (2026-12-30
+  incident: the OAuth callback crashed at the Datastore lookup *after* Spotify consumed
+  the single-use auth code, so retries surfaced a misleading `invalid_grant`).
+- Fixed by unlinking the database from App Engine. No `gcloud` flag exists in any release
+  track — use the REST API:
+
+```bash
+curl -X PATCH \
+  -H "Authorization: Bearer $(gcloud auth print-access-token)" \
+  -H "Content-Type: application/json" \
+  -d '{"appEngineIntegrationMode":"DISABLED"}' \
+  "https://firestore.googleapis.com/v1/projects/secret-compass-181513/databases/(default)?updateMask=appEngineIntegrationMode"
+```
+
+- Current state: `appEngineIntegrationMode: DISABLED`, App Engine app `USER_DISABLED`
+  (legacy 2017–2018 app — keep disabled), database verified readable.
+- **Rule:** never disable or re-enable the App Engine app in this project without first
+  checking `gcloud firestore databases list --project=secret-compass-181513`, and verify
+  Datastore reads afterwards with a probe (expect `{"missing": [...]}`; a
+  `FailedPrecondition 400` means the DB is disabled):
+
+```bash
+curl -s -X POST -H "Authorization: Bearer $(gcloud auth print-access-token)" \
+  -H "Content-Type: application/json" \
+  -d '{"keys":[{"path":[{"kind":"User","name":"__probe__"}]}]}' \
+  "https://datastore.googleapis.com/v1/projects/secret-compass-181513:lookup"
 ```
 
 ---
